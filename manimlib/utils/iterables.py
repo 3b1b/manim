@@ -147,6 +147,8 @@ def make_even(
 ) -> tuple[Sequence[T], Sequence[S]]:
     len1 = len(iterable_1)
     len2 = len(iterable_2)
+    if len1 == 0 or len2 == 0:
+        return [], []
     if len1 == len2:
         return iterable_1, iterable_2
     new_len = max(len1, len2)
