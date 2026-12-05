@@ -422,7 +422,7 @@ class Circle(Arc):
 
 class Dot(Circle):
     '''
-    Creates a dot. Dot is a filled white circle with no bounary and DEFAULT_DOT_RADIUS.
+    Creates a dot. Dot is a filled white circle with no boundary and DEFAULT_DOT_RADIUS.
     Parameters
     -----
     point : array_like
@@ -459,7 +459,7 @@ class Dot(Circle):
 
 class SmallDot(Dot):
     '''
-    Creates a small dot. Small dot is a filled white circle with no bounary and DEFAULT_SMALL_DOT_RADIUS.
+    Creates a small dot. Small dot is a filled white circle with no boundary and DEFAULT_SMALL_DOT_RADIUS.
     Parameters
     -----
     point : array_like

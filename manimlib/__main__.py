@@ -21,7 +21,7 @@ def run_scenes():
     """
     Runs the scenes in a loop and detects when a scene reload is requested.
     """
-    # Create a new dict to be able to upate without
+    # Create a new dict to be able to update without
     # altering global configuration
     scene_config = Dict(manim_config.scene)
     run_config = manim_config.run

@@ -145,14 +145,14 @@ Some default configuration for the Scene class
 ``sizes``
 ---------
 
-Valuess for various constants used in manimm to specify distances, like the height
+Values for various constants used in manimm to specify distances, like the height
 of the frame, the value of SMALL_BUFF, LARGE_BUFF, etc.
 
 
 ``colors``
 ----------
 
-Color pallete to use, determining values of color constants like RED, BLUE_E, TEAL, etc.
+Color palette to use, determining values of color constants like RED, BLUE_E, TEAL, etc.
 
 ``loglevel``
 ------------
@@ -171,6 +171,6 @@ Import line that need to execute when entering interactive mode directly.
 
 When calling ``reload`` during the interactive mode, imported modules are
 by default reloaded, in case the user writing a scene which pulls from various
-other files they have written. By default, modules withinn the manim library will
+other files they have written. By default, modules within the manim library will
 be ignored, but one developing manim may want to set this to be False so that 
 edits to the library are reloaded as well.

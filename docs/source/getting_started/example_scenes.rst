@@ -184,7 +184,7 @@ TexTransformExample
         def construct(self):
             to_isolate = ["B", "C", "=", "(", ")"]
             lines = VGroup(
-                # Passing in muliple arguments to Tex will result
+                # Passing in multiple arguments to Tex will result
                 # in the same expression as if those arguments had
                 # been joined together, except that the submobject
                 # hierarchy of the resulting mobject ensure that the
@@ -361,7 +361,7 @@ UpdatersExample
             )
             self.wait()
 
-            # In general, you can alway call Mobject.add_updater, and pass in
+            # In general, you can always call Mobject.add_updater, and pass in
             # a function that you want to be called on every frame.  The function
             # should take in either one argument, the mobject, or two arguments,
             # the mobject and the amount of time since the last frame.
