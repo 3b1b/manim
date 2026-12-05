@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     #
     # In theory, these annotations could be used to check arrays sizes
     # at runtime, but at the moment nothing actually uses them, and
-    # the names are here primarily to enhance readibility and allow
+    # the names are here primarily to enhance readability and allow
     # for some stronger type checking if numpy has stronger typing
     # in the future
     FloatArray = np.ndarray[int, np.dtype[np.float64]]
