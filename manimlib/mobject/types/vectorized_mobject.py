@@ -22,7 +22,6 @@ from manimlib.utils.bezier import smooth_quadratic_path
 from manimlib.utils.bezier import interpolate
 from manimlib.utils.bezier import integer_interpolate
 from manimlib.utils.bezier import inverse_interpolate
-from manimlib.utils.bezier import find_intersection
 from manimlib.utils.bezier import outer_interpolate
 from manimlib.utils.bezier import partial_quadratic_bezier_points
 from manimlib.utils.bezier import quadratic_bezier_points_for_arc
@@ -37,6 +36,7 @@ from manimlib.utils.iterables import resize_with_interpolation
 from manimlib.utils.iterables import resize_preserving_order
 from manimlib.utils.space_ops import angle_between_vectors
 from manimlib.utils.space_ops import boxes_are_disjoint
+from manimlib.utils.space_ops import cross2d
 from manimlib.utils.space_ops import get_norm
 from manimlib.utils.space_ops import get_unit_normal
 from manimlib.utils.space_ops import line_intersects_path
@@ -668,16 +668,26 @@ class VMobject(Mobject):
         # Note, this assumes all points are on the xy-plane
         v1 = handle1 - last
         v2 = anchor - handle2
-        angle = angle_between_vectors(v1, v2)
-        if self.use_simple_quadratic_approx and angle < 45 * DEG:
-            quad_approx = [last, find_intersection(last, v1, anchor, -v2), anchor]
-        else:
+        quad_approx = None
+        if self.use_simple_quadratic_approx and angle_between_vectors(v1, v2) < 45 * DEG:
+            # Require forward tangent rays to intersect (last + s * v1 == anchor - u * v2
+            # with s, u > 0) so inflections or reversed tangents fall back instead of
+            # sending the control point outside the chord.
+            chord = anchor - last
+            denom = cross2d(v1, v2)
+            scale = get_norm(v1) * get_norm(v2)
+            if abs(denom) > 1e-6 * scale:
+                s = cross2d(chord, v2) / denom
+                u = cross2d(v1, chord) / denom
+                if s > 0 and u > 0:
+                    quad_approx = [last, last + s * v1, anchor]
+        if quad_approx is None:
             quad_approx = get_quadratic_approximation_of_cubic(
                 last, handle1, handle2, anchor
             )
-            if self.consider_points_equal(quad_approx[3], quad_approx[4]):
-                # Avoid degenerate handles (duplicate points) to prevent visual bug
-                quad_approx[3] = midpoint(*quad_approx[2:4])
+        if self.consider_points_equal(quad_approx[-2], quad_approx[-1]):
+            # Avoid degenerate handles (duplicate points) to prevent visual bug
+            quad_approx[-2] = midpoint(quad_approx[-3], quad_approx[-1])
         if self.consider_points_equal(quad_approx[1], last):
             # This is to prevent subpaths from accidentally being marked closed
             quad_approx[1] = midpoint(*quad_approx[1:3])

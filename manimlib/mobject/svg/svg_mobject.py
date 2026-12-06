@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 STROKE_WIDTHS_PER_UNIT: float = 100.0
 
 SVG_HASH_TO_MOB_MAP: dict[int, list[VMobject]] = {}
-PATH_TO_POINTS: dict[str, Vect3Array] = {}
+PATH_TO_POINTS: dict[tuple[str, bool], Vect3Array] = {}
 
 
 def get_svg_content_height(svg_string: str) -> float:
@@ -377,13 +377,13 @@ class VMobjectFromSVGPath(VMobject):
         # After a given svg_path has been converted into points, the result
         # will be saved so that future calls for the same pathdon't need to
         # retrace the same computation.
-        path_string = self.path_obj.d()
-        if path_string not in PATH_TO_POINTS:
+        cache_key = (self.path_obj.d(), self.use_simple_quadratic_approx)
+        if cache_key not in PATH_TO_POINTS:
             self.handle_commands()
             # Save for future use
-            PATH_TO_POINTS[path_string] = self.get_points().copy()
+            PATH_TO_POINTS[cache_key] = self.get_points().copy()
         else:
-            points = PATH_TO_POINTS[path_string]
+            points = PATH_TO_POINTS[cache_key]
             self.set_points(points)
 
     def handle_commands(self) -> None:
