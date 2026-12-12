@@ -37,8 +37,11 @@ A `CartoonStyle` can be applied for a thick background outline to any VMObject, 
 These styles can modify the fill and stroke vector paths of objects, and even apply **custom shaders** to them.
 ![shader showcase](logo/watershader.png)
 
+## Should I use this? Are you going to maintain this?
+I have just started with this and have no idea how much I will use it nor whether or not I will keep developing this fork. You should not use this expecting any updates or any form of guarantee your code will work. This is also very much unstable (specially the timeline seeking often leads to glitches). I published this repository in the case someone can find any use to it, but I reserve the right to just not touch the repo again if I don't have the time or don't feel like it.
+
 ## On AI
-Most modifications on this fork have been written by AI. My only input has been asking for features, making the example scenes, and having a mild understanding of how Manim and graphics works. I'm generally against vibe coding because it produces bad code that you don't understand. However, unlike most of my projects that I do for fun, I made this project out of the necessity to achieve the kind of visuals I'd like for my videos without losing as much time, as I'm busy studying and don't have enough time to make the animations in Blender, and the style I aim for is not possible or reasonable in stock Manim.
+Most modifications on this fork have been written by AI. My only input has been asking for features, making the example scenes, and having a mild understanding of how Manim and graphics works. I'm generally against vibe coding because it produces bad code that you don't understand. However, unlike most of my projects that I do for fun and therefore code them myself, I made this project out of the necessity to achieve the kind of visuals I'd like for my videos without losing as much time, as I'm busy studying and don't have enough time to make the animations in Blender, and the style I aim for is not possible or reasonable in stock Manim. For that reason, spending time developing this would defeat its whole purpose of saving me time, and so this is mostly vibecoded over the ManimGL repo.
 
 ## Using phanim
 Try running the following:
