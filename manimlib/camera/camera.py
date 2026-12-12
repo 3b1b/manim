@@ -16,6 +16,7 @@ from manimlib.mobject.mobject import Point
 from manimlib.renderer.gpu import Gpu
 from manimlib.renderer.pipeline import COLOR_FORMAT
 from manimlib.renderer.pipeline import DEPTH_STENCIL_FORMAT
+from manimlib.renderer.postprocess import Bloom
 from manimlib.renderer.renderer import Renderer
 from manimlib.utils.color import color_to_rgba
 
@@ -75,7 +76,7 @@ class FrameStream(object):
         self.asked += 1
         encoder = self.device.create_command_encoder()
         encoder.copy_texture_to_buffer(
-            {"texture": self.camera.color_texture, "mip_level": 0, "origin": (0, 0, 0)},
+            {"texture": self.camera.output_texture, "mip_level": 0, "origin": (0, 0, 0)},
             {"buffer": buffer, "offset": 0,
              "bytes_per_row": self.padded_row, "rows_per_image": self.height},
             (self.width, self.height, 1),
@@ -141,6 +142,7 @@ class Camera(object):
         self.pixel_shape = (0, 0)
         self.init_frame(**frame_config)
         self.init_renderer()
+        self.bloom_effect: Bloom | None = None
         self.init_target()
         self.init_light_source()
 
@@ -159,7 +161,13 @@ class Camera(object):
 
     def get_target_shape(self) -> tuple[int, int]:
         if self.draw_at_window_size and self.window is not None:
-            return self.window.get_size()
+            width, height = self.window.get_size()
+            if width > 0 and height > 0:
+                return width, height
+            # A minimized window can report a zero-sized drawable. Keep the last
+            # valid target (or the configured resolution during initial setup).
+            if all(size > 0 for size in self.pixel_shape):
+                return self.pixel_shape
         return self.default_pixel_shape
 
     def resize_target(self) -> None:
@@ -208,6 +216,17 @@ class Camera(object):
                 | wgpu.TextureUsage.TEXTURE_BINDING
             ),
         )
+        self.output_texture = self.color_texture
+        if self.bloom_effect is not None:
+            self.output_texture = device.create_texture(
+                size=(width, height, 1),
+                format=COLOR_FORMAT,
+                usage=(
+                    wgpu.TextureUsage.RENDER_ATTACHMENT
+                    | wgpu.TextureUsage.COPY_SRC
+                    | wgpu.TextureUsage.TEXTURE_BINDING
+                ),
+            )
         self.multisample_texture = None
         if samples > 1:
             self.multisample_texture = device.create_texture(
@@ -230,7 +249,7 @@ class Camera(object):
         self.depth_stencil_view = self.depth_stencil_texture.create_view()
         # What a finished frame is read from, which is where samples end up rather than
         # where they are taken
-        self.frame_view = self.color_texture.create_view()
+        self.frame_view = self.output_texture.create_view()
 
     def init_light_source(self) -> None:
         self.light_source = Point(self.light_source_position)
@@ -266,7 +285,7 @@ class Camera(object):
         """
         width, height = self.pixel_shape
         return self.gpu.queue.read_texture(
-            {"texture": self.color_texture, "mip_level": 0, "origin": (0, 0, 0)},
+            {"texture": self.output_texture, "mip_level": 0, "origin": (0, 0, 0)},
             {"offset": 0, "bytes_per_row": 4 * width, "rows_per_image": height},
             (width, height, 1),
         )
@@ -329,8 +348,17 @@ class Camera(object):
         self.refresh_uniforms()
         self.gpu.send_frame_uniforms()
         self.renderer.draw(mobjects, self.get_attachments())
+        if self.bloom_effect is not None:
+            self.bloom_effect.apply(self)
         if self.window is not None:
             self.window.show(self.frame_view)
+
+    def set_bloom(self, effect: Bloom | None) -> None:
+        """Enable, replace, or remove the camera's bloom post-processing effect."""
+        if effect is self.bloom_effect:
+            return
+        self.bloom_effect = effect
+        self.init_target()
 
     def refresh_uniforms(self) -> None:
         """
@@ -349,6 +377,7 @@ class Camera(object):
             pixel_size=self.get_pixel_size(),
             camera_position=frame.get_implied_camera_location(),
             light_position=self.light_source.get_location(),
+            fovy=frame.get_field_of_view(),
         )
 
 

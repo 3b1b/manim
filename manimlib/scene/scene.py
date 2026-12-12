@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+import os
 import platform
 import random
 import time
@@ -14,6 +15,7 @@ from tqdm.auto import tqdm as ProgressDisplay
 from manimlib.animation.animation import prepare_animation
 from manimlib.camera.camera import Camera
 from manimlib.camera.camera_frame import CameraFrame
+from manimlib.constants import ORIGIN, OUT, RIGHT
 from manimlib.config import manim_config
 from manimlib.event_handler import EVENT_DISPATCHER
 from manimlib.event_handler.event_type import EventType
@@ -29,6 +31,9 @@ from manimlib.mobject.types.vectorized_mobject import VMobject
 from manimlib.scene.scene_embed import InteractiveSceneEmbed
 from manimlib.scene.scene_embed import CheckpointManager
 from manimlib.scene.scene_file_writer import SceneFileWriter
+from manimlib.scene.timeline import SceneTimeline
+from manimlib.scene.zone import Zone, _normalize_direction
+from manimlib.renderer.postprocess import Bloom
 from manimlib.utils.dict_ops import merge_dicts_recursively
 from manimlib.utils.family_ops import extract_mobject_family_members
 from manimlib.utils.family_ops import recursive_mobject_remove
@@ -76,6 +81,8 @@ class Scene(object):
         presenter_mode: bool = False,
         default_wait_time: float = 1.0,
         invert_zoom_scroll: bool = False,
+        record_timeline: bool | None = None,
+        show_timeline: bool = True,
     ):
         self.skip_animations = skip_animations
         self.always_update_mobjects = always_update_mobjects
@@ -124,6 +131,20 @@ class Scene(object):
         self.original_skipping_status: bool = self.skip_animations
         self.undo_stack = []
         self.redo_stack = []
+        if record_timeline is None:
+            record_timeline = (self.window is not None) or (not self.file_writer.write_to_movie)
+        self.timeline = SceneTimeline(
+            self,
+            enabled=record_timeline,
+            show_overlay=show_timeline,
+        )
+        self.zones: dict[str, Zone] = {}
+        self._watched_file: str | None = None
+        self._watched_file_signature: tuple[int, int] | None = None
+        self._pending_file_signature: tuple[int, int] | None = None
+        self._pending_file_since: float | None = None
+        self._reload_state: dict | None = None
+        self._end_scene_requested = False
 
         if self.start_at_animation_number is not None:
             self.skip_animations = True
@@ -148,21 +169,53 @@ class Scene(object):
         return self.window
 
     def run(self) -> None:
+        manim_config.run.current_scene = self
         self.virtual_animation_start_time: float = 0
         self.real_animation_start_time: float = time.time()
+        self._watched_file = self._get_watched_file()
+        self._watched_file_signature = self._get_file_signature(self._watched_file)
+        self._pending_file_signature = None
+        self._pending_file_since = None
+        self._reload_state = (
+            getattr(manim_config.run, "reload_state", None)
+            if self.window is not None else None
+        )
         self.file_writer.begin()
 
         self.setup()
+        if self.window is not None:
+            # Keep Typst's one-time compiler/font initialization out of the
+            # timeline, where it could appear as a playback hitch.
+            from manimlib.utils.typst_file_writing import warm_typst_compiler
+            warm_typst_compiler()
+        self.timeline.begin_recording()
         try:
             self.construct()
+            self.timeline.finish_recording()
+            if self._reload_state is not None:
+                reload_state = self._reload_state
+                self.timeline.seek(reload_state["time"])
+                self.virtual_animation_start_time = self.time
+                self.real_animation_start_time = time.time()
+                manim_config.run.reload_state = None
+                self._reload_state = None
+                if reload_state["is_playing"]:
+                    self.timeline.play()
+                else:
+                    # The scene must play internally while rebuilding its timeline,
+                    # but the user's paused transport state wins after restoration.
+                    self.timeline.pause()
             self.interact()
         except EndScene:
-            pass
+            self.timeline.finish_recording()
         except KeyboardInterrupt:
             # Get rid keyboard interupt symbols
             print("", end="\r")
             self.file_writer.ended_with_interrupt = True
+            self.timeline.finish_recording()
         self.tear_down()
+        if getattr(manim_config.run, "current_scene", None) is self:
+            manim_config.run.current_scene = None
 
     def setup(self) -> None:
         """
@@ -179,8 +232,9 @@ class Scene(object):
 
     def tear_down(self) -> None:
         self.stop_skipping()
+        self.timeline.close_audio()
         self.file_writer.finish()
-        if self.window:
+        if self.window and not manim_config.run.is_reload:
             self.window.destroy()
             self.window = None
 
@@ -194,11 +248,13 @@ class Scene(object):
         log.info(
             "\nTips: Using the keys `d`, `f`, or `z` " +
             "you can interact with the scene. " +
+            "Timeline: `space`/`p` play/pause, `0`/`home` rewind, " +
+            "`left`/`right` seek, `,`/`.` step, `[`/`]` segments, `tab` toggle bar. " +
             "Press `command + q` or `esc` to quit"
         )
         self.skip_animations = False
         while not self.is_window_closing():
-            self.update_frame(1 / self.camera.fps)
+            self.timeline.step_interact()
 
     def embed(
         self,
@@ -234,9 +290,78 @@ class Scene(object):
         self.get_image().show()
 
     def update_frame(self, dt: float = 0, force_draw: bool = False) -> None:
+        self.check_for_source_reload()
         self.increment_time(dt)
         self.update_mobjects(dt)
         self.draw_frame(dt, force_draw)
+
+    @staticmethod
+    def _get_file_signature(file_path: str | None) -> tuple[int, int] | None:
+        if file_path is None:
+            return None
+        try:
+            stat = os.stat(file_path)
+            return stat.st_mtime_ns, stat.st_size
+        except OSError:
+            return None
+
+    @staticmethod
+    def _get_watched_file() -> str | None:
+        run_config = manim_config.run
+        if not run_config.show_in_window or not run_config.file_name:
+            return None
+        return os.path.abspath(os.path.expanduser(run_config.file_name))
+
+    def check_for_source_reload(self) -> None:
+        """Restart a preview when its source file changes and still compiles."""
+        if self._end_scene_requested:
+            self._end_scene_requested = False
+            raise EndScene()
+        if self._watched_file is None:
+            return
+        signature = self._get_file_signature(self._watched_file)
+        if signature is None or signature == self._watched_file_signature:
+            self._pending_file_signature = None
+            self._pending_file_since = None
+            return
+        if signature != self._pending_file_signature:
+            # Editors may save by writing the file in several steps. Wait until the
+            # signature has settled before trying to reload it.
+            self._pending_file_signature = signature
+            self._pending_file_since = time.monotonic()
+            return
+        if (
+            self._pending_file_since is not None
+            and time.monotonic() - self._pending_file_since < 0.2
+        ):
+            return
+        self._watched_file_signature = signature
+        self._pending_file_signature = None
+        self._pending_file_since = None
+        try:
+            with open(self._watched_file, encoding="utf-8") as source_file:
+                compile(source_file.read(), self._watched_file, "exec")
+        except (OSError, SyntaxError) as err:
+            log.error("Scene reload paused until the source is fixed: %s", err)
+            self.timeline.pause()
+            if self.window is not None:
+                self.window.canvas.set_title("ManimGL — Scene error (details in terminal)")
+            return
+
+        log.info("Scene file changed; restarting preview")
+        # If another save lands while a previous version is rebuilding, retain
+        # the user's original playhead and transport state. The reconstruction
+        # timeline itself temporarily reports playing while it catches up.
+        manim_config.run.reload_state = (
+            dict(self._reload_state)
+            if self._reload_state is not None
+            else {
+                "time": self.timeline.current_time,
+                "is_playing": self.timeline.is_playing,
+            }
+        )
+        manim_config.run.is_reload = True
+        raise EndScene()
 
     def draw_frame(self, dt: float = 0, force_draw: bool = False) -> None:
         if self.skip_animations and not force_draw:
@@ -245,13 +370,30 @@ class Scene(object):
         if self.is_window_closing():
             raise EndScene()
 
+        if self._reload_state is not None:
+            # Reconstruct the whole timeline off-screen. Showing frames as soon as
+            # the old playhead is reached makes a paused preview appear to resume
+            # while the remainder of construct() is still running.
+            if self.window is not None:
+                self.window.poll_events()
+            return
+
+        if self.window is not None and min(self.window.get_size()) <= 0:
+            # Keep scene time and animation updates moving while minimized, but do not
+            # resize GPU textures or present frames until the window is restored.
+            self.window.poll_events()
+            return
+
         if self.window and dt == 0 and not self.window.has_undrawn_event() and not force_draw:
             # In this case, there's no need for new rendering, but we
             # shoudl still listen for new events
             self.window.poll_events()
             return
 
-        self.camera.capture(*self.mobjects)
+        mobjects = self.mobjects
+        if self.window and self.timeline.should_show_overlay():
+            mobjects = [*self.mobjects, *self.timeline.get_overlay_mobjects()]
+        self.camera.capture(*mobjects)
 
         if self.window and not self.skip_animations:
             vt = self.time - self.virtual_animation_start_time
@@ -459,7 +601,15 @@ class Scene(object):
         if self.skip_animations and not override_skip_animations:
             return [run_time]
 
-        times = np.arange(0, run_time, 1 / self.camera.fps) + 1 / self.camera.fps
+        if run_time <= 0:
+            times = np.array([], dtype=float)
+        else:
+            frame_dt = 1 / self.camera.fps
+            frame_count = max(1, int(np.ceil(run_time / frame_dt - 1e-10)))
+            times = np.arange(1, frame_count + 1, dtype=float) * frame_dt
+            # Always record the requested endpoint, even when floating point
+            # rounding puts the last regular frame just before the duration.
+            times[-1] = run_time
 
         self.file_writer.set_progress_display_description(sub_desc=desc)
 
@@ -501,11 +651,13 @@ class Scene(object):
             kw["override_skip_animations"] = True
         return self.get_time_progression(duration, **kw)
 
-    def pre_play(self):
+    def pre_play(self, description: str = "", record_segment: bool = True):
         if self.presenter_mode and self.num_plays == 0:
             self.hold_loop()
 
         self.update_skipping_status()
+        if record_segment:
+            self.timeline.begin_segment(description)
 
         if not self.skip_animations:
             self.file_writer.begin_animation()
@@ -515,6 +667,8 @@ class Scene(object):
             self.real_animation_start_time = time.time()
 
     def post_play(self):
+        self.timeline.end_segment()
+
         if not self.skip_animations:
             self.file_writer.end_animation()
 
@@ -559,8 +713,10 @@ class Scene(object):
             # Updaters on the mobjects themselves have the last word, applied
             # on top of whatever the animations just interpolated
             self.update_mobjects(dt)
+            self.timeline.record_frame()
             self.draw_frame(dt)
             self.emit_frame()
+            self.timeline.handle_live_playback()
 
     def finish_animations(self, animations: Iterable[Animation]) -> None:
         for animation in animations:
@@ -585,8 +741,15 @@ class Scene(object):
         animations = list(map(prepare_animation, proto_animations))
         for anim in animations:
             anim.update_rate_info(run_time, rate_func, lag_ratio)
-        self.pre_play()
+        description = ", ".join(type(a).__name__ for a in animations[:2])
+        if len(animations) > 2:
+            description += ", ..."
+        self.pre_play(description, record_segment=False)
         self.begin_animations(animations)
+        # Animation.begin() establishes each mobject's true starting appearance
+        # (for example, an empty path for ShowCreation). Capture that state after
+        # it runs so timeline playback never flashes the untouched full object.
+        self.timeline.begin_segment(description)
         self.progress_through_animations(animations)
         self.finish_animations(animations)
         self.post_play()
@@ -600,7 +763,7 @@ class Scene(object):
     ):
         if duration is None:
             duration = self.default_wait_time
-        self.pre_play()
+        self.pre_play("Wait")
         self.update_mobjects(dt=0)  # Any problems with this?
         if self.presenter_mode and not self.skip_animations and not ignore_presenter_mode:
             if note:
@@ -610,10 +773,15 @@ class Scene(object):
             time_progression = self.get_wait_time_progression(duration, stop_condition)
             last_t = 0
             for t in time_progression:
+                self.check_for_source_reload()
                 dt = t - last_t
                 last_t = t
-                self.update_frame(dt)
+                self.increment_time(dt)
+                self.update_mobjects(dt)
+                self.timeline.record_frame()
+                self.draw_frame(dt)
                 self.emit_frame()
+                self.timeline.handle_live_playback()
                 if stop_condition is not None and stop_condition():
                     break
         self.post_play()
@@ -651,6 +819,123 @@ class Scene(object):
             return
         time = self.get_time() + time_offset
         self.file_writer.add_sound(sound_file, time, gain, gain_to_background)
+        self.timeline.audio_changed()
+
+    # Timeline playback helpers
+
+    def add_bloom(
+        self,
+        intensity: float = 0.65,
+        threshold: float = 0.84,
+        radius: float = 3.0,
+        resolution_scale: int = 2,
+    ) -> Bloom:
+        """Enable a GPU bloom effect for the whole scene and return its settings."""
+        effect = Bloom(
+            intensity=intensity,
+            threshold=threshold,
+            radius=radius,
+            resolution_scale=resolution_scale,
+        )
+        self.camera.set_bloom(effect)
+        return effect
+
+    def get_timeline_ignored_mobjects(self) -> list[Mobject]:
+        return []
+
+    def pause(self) -> None:
+        self.timeline.pause()
+
+    def resume(self) -> None:
+        self.timeline.play()
+
+    def toggle_playback(self) -> None:
+        self.timeline.toggle_play()
+
+    def rewind(self, duration: float | None = None) -> None:
+        self.timeline.rewind(duration)
+
+    def seek(self, target_time: float) -> None:
+        self.timeline.seek(target_time)
+
+    def camera_face(
+        self,
+        target: Mobject | np.ndarray,
+        run_time: float = 1.0,
+        animate: bool = True,
+        direction: np.ndarray | None = None,
+    ) -> None:
+        """Center the camera on a mobject or point, optionally viewing from a direction.
+
+        ``direction`` points from the target toward the camera. For example,
+        ``UP`` views the target from above and ``OUT`` is the default front view.
+        """
+        point = target.get_center() if isinstance(target, Mobject) else np.array(target, dtype=float)
+        orientation = None
+        if direction is not None:
+            from scipy.spatial.transform import Rotation
+
+            view_direction = _normalize_direction(direction)
+            orientation, _ = Rotation.align_vectors([view_direction], [OUT])
+        if animate:
+            frame_animation = self.frame.animate.move_to(point)
+            if orientation is not None:
+                frame_animation.set_orientation(orientation)
+            self.play(frame_animation, run_time=run_time)
+        else:
+            self.frame.move_to(point)
+            if orientation is not None:
+                self.frame.set_orientation(orientation)
+
+    def new_zone(
+        self,
+        name: str,
+        direction: np.ndarray = RIGHT,
+        spacing: float | None = None,
+        move_camera: bool = True,
+        run_time: float = 1.0,
+        camera_direction: np.ndarray | None = None,
+    ) -> Zone:
+        """Create a named region beside the previous zone and return its group.
+
+        Add objects with ``zone.add(...)`` to place them relative to this zone.
+        ``zone.offset`` is also available for APIs that take an explicit offset.
+        """
+        if name in self.zones:
+            raise ValueError(f"A zone named {name!r} already exists")
+        direction = _normalize_direction(direction)
+        if spacing is None:
+            spacing = 0.8 * self.frame.get_width()
+        previous = next(reversed(self.zones.values()), None)
+        offset = (
+            previous.offset + direction * float(spacing)
+            if previous is not None else ORIGIN.copy()
+        )
+        zone = Zone(name, offset)
+        zone._scene = self
+        self.zones[name] = zone
+        self.add(zone)
+        if move_camera:
+            self.go_to_zone(name, run_time=run_time, direction=camera_direction)
+        return zone
+
+    def go_to_zone(
+        self,
+        name: str,
+        direction: np.ndarray | None = None,
+        run_time: float = 1.0,
+    ) -> None:
+        """Animate the camera to a zone, optionally choosing its viewing direction."""
+        try:
+            zone = self.zones[name]
+        except KeyError:
+            known = ", ".join(self.zones) or "none"
+            raise KeyError(f"Unknown zone {name!r}. Known zones: {known}") from None
+        self.camera_face(
+            zone.get_zone_center(),
+            run_time=run_time,
+            direction=direction,
+        )
 
     # Helpers for interactive development
 
@@ -762,6 +1047,8 @@ class Scene(object):
         modifiers: int
     ) -> None:
         self.mouse_drag_point.move_to(point)
+        if self.timeline.handle_mouse_drag(self.frame.to_fixed_frame_point(point)):
+            return
         if self.drag_to_pan:
             self.frame.shift(-d_point)
 
@@ -777,6 +1064,8 @@ class Scene(object):
         mods: int
     ) -> None:
         self.mouse_drag_point.move_to(point)
+        if self.timeline.handle_mouse_press(self.frame.to_fixed_frame_point(point)):
+            return
         event_data = {"point": point, "button": button, "mods": mods}
         propagate_event = EVENT_DISPATCHER.dispatch(EventType.MousePressEvent, **event_data)
         if propagate_event is not None and propagate_event is False:
@@ -788,6 +1077,8 @@ class Scene(object):
         button: int,
         mods: int
     ) -> None:
+        if self.timeline.handle_mouse_release():
+            return
         event_data = {"point": point, "button": button, "mods": mods}
         propagate_event = EVENT_DISPATCHER.dispatch(EventType.MouseReleaseEvent, **event_data)
         if propagate_event is not None and propagate_event is False:
@@ -849,8 +1140,34 @@ class Scene(object):
         elif char == manim_config.key_bindings.quit and (modifiers & Mods.CTRL_OR_CMD):
             self.quit_interaction = True
         # Space or right arrow
-        elif char == " " or symbol == Keys.RIGHT:
-            self.hold_on_wait = False
+        elif char == " ":
+            if self.presenter_mode and self.hold_on_wait:
+                self.hold_on_wait = False
+            elif not (modifiers & Mods.ANY):
+                self.timeline.toggle_play()
+        elif char == "p" and not (modifiers & Mods.ANY):
+            self.timeline.toggle_play()
+        elif (char == "0" or symbol == Keys.HOME) and not (modifiers & Mods.ANY):
+            self.timeline.rewind()
+        elif symbol == Keys.END and not (modifiers & Mods.ANY):
+            self.timeline.seek_to_end()
+        elif char == "," and not (modifiers & Mods.ANY):
+            self.timeline.step(-1)
+        elif char == "." and not (modifiers & Mods.ANY):
+            self.timeline.step(1)
+        elif char == "[" and not (modifiers & Mods.ANY):
+            self.timeline.previous_segment()
+        elif char == "]" and not (modifiers & Mods.ANY):
+            self.timeline.next_segment()
+        elif symbol == Keys.TAB and not (modifiers & Mods.ANY):
+            self.timeline.toggle_overlay()
+        elif symbol in (Keys.LEFT, Keys.RIGHT):
+            if symbol == Keys.RIGHT and self.hold_on_wait:
+                self.hold_on_wait = False
+            elif not getattr(self, "selection", None) and not (modifiers & (Mods.CTRL_OR_CMD | Mods.ALT)):
+                step_sec = 0.25 if (modifiers & Mods.SHIFT) else 1.0
+                delta = step_sec if symbol == Keys.RIGHT else -step_sec
+                self.timeline.seek(self.timeline.current_time + delta)
 
     def on_resize(self, width: int, height: int) -> None:
         pass
@@ -878,8 +1195,28 @@ class Scene(object):
         ))
 
 
+def _trim_submobjects_to_match(target: Mobject, source: Mobject) -> None:
+    if len(target.submobjects) > len(source.submobjects):
+        target.set_submobjects(target.submobjects[:len(source.submobjects)])
+    elif len(target.submobjects) < len(source.submobjects):
+        # Match the live object's shape first. Mobject.become() aligns both
+        # sides, which would otherwise mutate the shared (immutable) snapshot.
+        missing = source.submobjects[len(target.submobjects):]
+        target.set_submobjects([
+            *target.submobjects,
+            *[submob.copy() for submob in missing],
+        ])
+    for sm_t, sm_s in zip(target.submobjects, source.submobjects):
+        _trim_submobjects_to_match(sm_t, sm_s)
+
+
 class SceneState():
-    def __init__(self, scene: Scene, ignore: list[Mobject] | None = None):
+    def __init__(
+        self,
+        scene: Scene,
+        ignore: list[Mobject] | None = None,
+        reference_state: SceneState | None = None,
+    ):
         self.time = scene.time
         self.num_plays = scene.num_plays
         self.mobjects_to_copies = OrderedDict.fromkeys(scene.mobjects)
@@ -887,11 +1224,20 @@ class SceneState():
             for mob in ignore:
                 self.mobjects_to_copies.pop(mob, None)
 
-        last_m2c = scene.undo_stack[-1].mobjects_to_copies if scene.undo_stack else dict()
+        if reference_state is not None:
+            last_m2c = reference_state.mobjects_to_copies
+        elif scene.undo_stack:
+            last_m2c = scene.undo_stack[-1].mobjects_to_copies
+        else:
+            last_m2c = dict()
         for mob in self.mobjects_to_copies:
             # If it hasn't changed since the last state, just point to the
             # same copy as before
-            if mob in last_m2c and last_m2c[mob].looks_identical(mob):
+            if (
+                mob in last_m2c
+                and last_m2c[mob].looks_identical(mob)
+                and [u.func for u in last_m2c[mob].updaters] == [u.func for u in mob.updaters]
+            ):
                 self.mobjects_to_copies[mob] = last_m2c[mob]
             else:
                 self.mobjects_to_copies[mob] = mob.copy()
@@ -916,10 +1262,16 @@ class SceneState():
     def restore_scene(self, scene: Scene):
         scene.time = self.time
         scene.num_plays = self.num_plays
-        scene.mobjects = [
+        restored = []
+        for mob, mob_copy in self.mobjects_to_copies.items():
+            # Snapshots are immutable timeline data. `become` copies the
+            # snapshot's arrays and textures into the live mobject, so making
+            # another full recursive copy here only doubles the work on every
+            # playback frame and seek.
+            _trim_submobjects_to_match(mob, mob_copy)
             mob.become(mob_copy, match_updaters=True)
-            for mob, mob_copy in self.mobjects_to_copies.items()
-        ]
+            restored.append(mob)
+        scene.mobjects = restored
 
 
 class EndScene(Exception):

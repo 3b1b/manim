@@ -7,7 +7,6 @@ import subprocess as sp
 import sys
 
 import numpy as np
-from pydub import AudioSegment
 from tqdm.auto import tqdm as ProgressDisplay
 from pathlib import Path
 
@@ -15,6 +14,7 @@ from manimlib.logger import log
 from manimlib.mobject.mobject import Mobject
 from manimlib.utils.file_ops import guarantee_existence
 from manimlib.camera.camera import FrameStream
+from manimlib.utils.sounds import AudioSegment
 from manimlib.utils.sounds import get_full_sound_file_path
 
 from typing import TYPE_CHECKING

@@ -39,9 +39,8 @@ directories:
   # but here a user can specify a different cache location
   cache: ""
 window:
-  # The position of window on screen. UR -> Upper Right, and likewise DL -> Down and Left,
-  # UO would be upper middle, etc.
-  position_string: UR
+  # The position of window on screen. OO centers it; UR is upper right, DL is down and left.
+  position_string: OO
   # If using multiple monitors, which one should show the window
   monitor_index: 0
   # If not full screen, the default to give it half the screen width

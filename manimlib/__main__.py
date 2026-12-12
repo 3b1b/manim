@@ -1,4 +1,8 @@
 #!/usr/bin/env python
+import os
+import time
+import traceback
+
 from addict import Dict
 
 from manimlib import __version__
@@ -17,6 +21,39 @@ if TYPE_CHECKING:
     from argparse import Namespace
 
 
+def wait_for_source_change(window, file_name: str | None) -> bool:
+    """Keep the preview window alive until the broken source is edited again."""
+    if not file_name:
+        return False
+    source_path = os.path.abspath(os.path.expanduser(file_name))
+    try:
+        stat = os.stat(source_path)
+        baseline = (stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        baseline = None
+
+    if window is not None:
+        window.scene = None
+        window.canvas.set_title("ManimGL — Scene error (details in terminal)")
+
+    candidate = None
+    while window is not None and not window.is_closing:
+        window.poll_events()
+        try:
+            stat = os.stat(source_path)
+            signature = (stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            signature = None
+        if signature != baseline and signature is not None:
+            if signature == candidate:
+                return True
+            candidate = signature
+        else:
+            candidate = None
+        time.sleep(0.1)
+    return False
+
+
 def run_scenes():
     """
     Runs the scenes in a loop and detects when a scene reload is requested.
@@ -25,25 +62,50 @@ def run_scenes():
     # altering global configuration
     scene_config = Dict(manim_config.scene)
     run_config = manim_config.run
-
-    if run_config.show_in_window:
-        # Create a reusable window
-        window = Window(**manim_config.window)
-        scene_config.update(window=window)
+    window = None
+    run_config.reload_state = None
 
     while True:
+        if run_config.show_in_window and (window is None or window.is_closing):
+            # Keep the preview surface and GPU device across scene reloads.
+            window = Window(**manim_config.window)
+            scene_config.update(window=window)
+        active_scene = None
         try:
             # Blocking call since a scene may init an IPython shell()
             scenes = manimlib.extract_scene.main(scene_config, run_config)
+            # Keep is_reload set while loading so ModuleLoader refreshes user imports, then
+            # clear it before the newly loaded scene starts watching for another save.
+            run_config.is_reload = False
             for scene in scenes:
+                active_scene = scene
                 scene.run()
+                if run_config.is_reload:
+                    break
+            if run_config.is_reload:
+                continue
             return
         except KillEmbedded:
             # Requested via the `exit_raise` IPython runline magic
             # by means of the reload_scene() command
-            pass
+            continue
         except KeyboardInterrupt:
             break
+        except Exception:
+            if not run_config.show_in_window:
+                raise
+            traceback.print_exc()
+            print("Preview is waiting for a source file change before retrying.")
+            if active_scene is not None:
+                try:
+                    active_scene.timeline.close_audio()
+                except Exception:
+                    pass
+            if not wait_for_source_change(window, run_config.file_name):
+                break
+            # Rebuild imported user modules on the next attempt. reload_state is
+            # deliberately retained so a successful retry can restore the playhead.
+            run_config.is_reload = True
 
 
 def main():

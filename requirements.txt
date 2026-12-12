@@ -1,6 +1,5 @@
 addict
 appdirs
-audioop-lts; python_version>='3.13'
 av
 colour
 diskcache
@@ -12,7 +11,6 @@ manimpango>=0.6.0
 matplotlib
 numpy
 Pillow
-pydub
 pygments
 pyperclip
 pywavefront
@@ -20,7 +18,7 @@ pyyaml
 rendercanvas
 rich
 scipy
-setuptools
+sounddevice
 skia-pathops
 svgelements>=1.8.1
 sympy

@@ -41,6 +41,7 @@ FRAME_UNIFORMS = (
     ("camera_position", 3),
     ("pixel_size", 1),
     ("light_position", 3),
+    ("fovy", 1),
 )
 FRAME_DTYPE = uniform_block_dtype(*FRAME_UNIFORMS)
 

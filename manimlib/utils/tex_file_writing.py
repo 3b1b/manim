@@ -108,6 +108,9 @@ def full_tex_to_svg(full_tex: str, compiler: str = "latex", message: str = ""):
 
     # Write tex file
     tex_path.write_text(full_tex)
+    # LaTeX writes to a fixed intermediate filename here. Remove an older result so a
+    # failed compile cannot accidentally convert stale output from the previous request.
+    dvi_path.unlink(missing_ok=True)
 
     # Run latex compiler
     process = subprocess.run(
@@ -123,7 +126,7 @@ def full_tex_to_svg(full_tex: str, compiler: str = "latex", message: str = ""):
         text=True,
     )
 
-    if process.returncode != 0 and not dvi_path.exists():
+    if process.returncode != 0:
         # Handle error
         error_str = ""
         log_path = tex_path.with_suffix(".log")
@@ -132,7 +135,7 @@ def full_tex_to_svg(full_tex: str, compiler: str = "latex", message: str = ""):
             error_match = re.search(r"(?<=\n! ).*\n.*\n", content)
             if error_match:
                 error_str = error_match.group()
-        raise LatexError(error_str or "LaTeX compilation failed")
+        raise LatexError(error_str or process.stderr.strip() or "LaTeX compilation failed")
 
     # Run dvisvgm and capture output directly
     process = subprocess.run(

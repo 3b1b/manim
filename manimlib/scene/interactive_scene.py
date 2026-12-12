@@ -221,6 +221,15 @@ class InteractiveScene(Scene):
         return VGroup(loc_label, time_label)
 
     # Overrides
+    def get_timeline_ignored_mobjects(self) -> list[Mobject]:
+        return [
+            self.selection_highlight,
+            self.selection_rectangle,
+            self.crosshair,
+            self.information_label,
+            self.color_palette,
+        ]
+
     def get_state(self):
         return SceneState(self, ignore=[
             self.selection_highlight,
@@ -231,6 +240,7 @@ class InteractiveScene(Scene):
     def restore_state(self, scene_state: SceneState):
         super().restore_state(scene_state)
         self.mobjects.insert(0, self.selection_highlight)
+        self.regenerate_selection_search_set()
 
     def add(self, *mobjects: Mobject):
         super().add(*mobjects)
@@ -625,7 +635,10 @@ class InteractiveScene(Scene):
         self.crosshair.move_to(self.frame.to_fixed_frame_point(point))
 
     def on_mouse_release(self, point: Vect3, button: int, mods: int) -> None:
+        captured_by_timeline = self.timeline.capturing_pointer
         super().on_mouse_release(point, button, mods)
+        if captured_by_timeline:
+            return
         if self.color_palette in self.mobjects:
             self.choose_color(point)
         else:

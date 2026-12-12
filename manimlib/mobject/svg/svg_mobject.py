@@ -39,6 +39,7 @@ def get_svg_content_height(svg_string: str) -> float:
     # Strip root attributes to match SVGMobject.modify_xml_tree,
     # which avoids viewBox unit conversions (e.g. pt to px for dvisvgm)
     root = ET.fromstring(svg_string)
+    view_box = root.get("viewBox") or root.get("viewbox")
     root.attrib.clear()
     data_stream = io.BytesIO()
     ET.ElementTree(root).write(data_stream)
@@ -46,7 +47,17 @@ def get_svg_content_height(svg_string: str) -> float:
     svg = se.SVG.parse(data_stream)
     bbox = svg.bbox()
     if bbox is None:
-        raise ValueError("SVG has no content to measure")
+        # Some dvisvgm versions express glyph geometry through SVG references that
+        # svgelements does not include in bbox(). Its viewBox still gives the same
+        # coordinate-space height needed for text-size calibration.
+        if view_box:
+            try:
+                _, _, _, height = map(float, view_box.replace(",", " ").split())
+            except ValueError:
+                height = 0.0
+            if np.isfinite(height) and height > 0:
+                return height
+        raise ValueError("SVG has no measurable content or usable viewBox")
     return bbox[3] - bbox[1]
 
 

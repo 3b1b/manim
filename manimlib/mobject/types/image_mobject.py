@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 from PIL import Image
 
-from manimlib.constants import DL, DR, UL, UR
+from manimlib.constants import DL, DR, FRAME_HEIGHT, FRAME_WIDTH, UL, UR
 from manimlib.mobject.mobject import Mobject
 from manimlib.renderer.texture import ImageFile
 from manimlib.utils.bezier import inverse_interpolate
@@ -90,3 +90,26 @@ class ImageMobject(Mobject):
             int((ph - 1) * y_alpha),
         ))[:3]
         return np.array(rgb) / 255
+
+
+class Skybox(ImageMobject):
+    """A 360-degree equirectangular image background that follows camera orientation."""
+
+    shader_file: str = "skybox.wgsl"
+
+    def __init__(self, filename: str, **kwargs):
+        kwargs.setdefault("is_fixed_in_frame", True)
+        kwargs.setdefault("z_index", -1000)
+        super().__init__(filename, height=FRAME_HEIGHT, **kwargs)
+
+    def init_points(self) -> None:
+        # Stretch a quad across the whole frame. The image aspect ratio must not crop the
+        # panorama; the shader computes its texture coordinates from camera view rays.
+        self.data["point"] = [
+            [-FRAME_WIDTH / 2, FRAME_HEIGHT / 2, 0],
+            [-FRAME_WIDTH / 2, -FRAME_HEIGHT / 2, 0],
+            [FRAME_WIDTH / 2, FRAME_HEIGHT / 2, 0],
+            [FRAME_WIDTH / 2, -FRAME_HEIGHT / 2, 0],
+        ]
+        self.data["im_coords"] = [(0, 0), (0, 1), (1, 0), (1, 1)]
+        self.data["opacity"] = 1.0

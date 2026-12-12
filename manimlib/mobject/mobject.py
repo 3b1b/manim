@@ -732,11 +732,11 @@ class Mobject(object):
                 return False
             if not m1.data.dtype == m2.data.dtype:
                 return False
-            if not np.isclose(m1.data.floats, m2.data.floats).all():
+            if not np.array_equal(m1.data.floats, m2.data.floats):
                 return False
             if not m1.uniforms.array.dtype == m2.uniforms.array.dtype:
                 return False
-            if not np.isclose(m1.uniforms.floats, m2.uniforms.floats).all():
+            if not np.array_equal(m1.uniforms.floats, m2.uniforms.floats):
                 return False
         return True
 

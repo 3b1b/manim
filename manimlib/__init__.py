@@ -35,6 +35,7 @@ from manimlib.animation.transform_matching_parts import *
 from manimlib.animation.update import *
 
 from manimlib.camera.camera import *
+from manimlib.renderer.postprocess import *
 
 from manimlib.mobject.boolean_ops import *
 from manimlib.mobject.changing import *
@@ -57,6 +58,7 @@ from manimlib.mobject.svg.string_mobject import *
 from manimlib.mobject.svg.svg_mobject import *
 from manimlib.mobject.svg.special_tex import *
 from manimlib.mobject.svg.tex_mobject import *
+from manimlib.mobject.svg.typst_mobject import *
 from manimlib.mobject.svg.text_mobject import *
 from manimlib.mobject.three_dimensions import *
 from manimlib.mobject.types.dot_cloud import *
@@ -70,6 +72,7 @@ from manimlib.mobject.vector_field import *
 
 from manimlib.scene.interactive_scene import *
 from manimlib.scene.scene import *
+from manimlib.scene.zone import *
 
 from manimlib.renderer.shader_source import get_colormap_code
 from manimlib.renderer.uniform_block import *

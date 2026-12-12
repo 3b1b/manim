@@ -45,9 +45,19 @@ class ModuleLoader:
             imported_modules = ModuleLoader._exec_module_and_track_imports(spec, module)
             reloaded_modules_tracker = set()
             ModuleLoader._reload_modules(imported_modules, reloaded_modules_tracker)
-
-        spec.loader.exec_module(module)
+            ModuleLoader._exec_module_from_source(spec, module)
+        else:
+            spec.loader.exec_module(module)
         return module
+
+    @staticmethod
+    def _exec_module_from_source(spec, module: Module) -> None:
+        """Execute current source directly so rapid saves cannot hit a stale .pyc file."""
+        source = spec.loader.get_source(spec.name)
+        if source is None:
+            spec.loader.exec_module(module)
+            return
+        exec(compile(source, spec.origin, "exec"), module.__dict__)
 
     @staticmethod
     def _exec_module_and_track_imports(spec, module: Module) -> set[str]:
@@ -78,7 +88,7 @@ class ModuleLoader:
             module_name = module.__name__
             log.debug('Reloading module "%s"', module_name)
 
-            spec.loader.exec_module(module)
+            ModuleLoader._exec_module_from_source(spec, module)
         finally:
             builtins.__import__ = original_import
 

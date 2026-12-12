@@ -32,6 +32,8 @@ KEY_NAMES: dict[str, int] = {
     "ArrowRight": Keys.RIGHT,
     "ArrowUp": Keys.UP,
     "ArrowDown": Keys.DOWN,
+    "Home": Keys.HOME,
+    "End": Keys.END,
     "Shift": Keys.SHIFT,
     "Control": Keys.CTRL,
     "Alt": Keys.ALT,
@@ -104,14 +106,19 @@ class Window(object):
             update_mode="manual",
         )
         self.canvas.request_draw(self.draw)
+        # RenderCanvas shows itself when initialized. Hide it while the GPU pipeline is
+        # being created so it does not sit at GLFW's default position and then jump later.
+        glfw.hide_window(self.glfw_window)
+        glfw.set_window_pos(
+            self.glfw_window,
+            *(position if position is not None else self.get_position(monitor, position_string)),
+        )
         self.context = self.canvas.get_context("wgpu")
         # The device this window's frames are drawn by, made here and kept for as long as the
         # window, see configure
         self.gpu = Gpu()
         self.configure()
-        glfw.set_window_pos(self.glfw_window, *(
-            position or self.get_position(monitor, position_string)
-        ))
+        glfw.show_window(self.glfw_window)
 
         for event_type, handler in [
             ("pointer_move", self.on_pointer_move),
@@ -176,6 +183,8 @@ class Window(object):
         Puts a finished frame on screen. The canvas presents whatever its draw function drew,
         so the frame is handed over and then asked for.
         """
+        if min(self.get_size()) <= 0:
+            return
         self.frame_view = frame_view
         self.canvas.force_draw()
         self.undrawn_event = False
@@ -377,7 +386,15 @@ class Window(object):
             return
         self.pressed_keys.add(key)
         if self.scene:
-            self.scene.on_key_press(key, to_mods(event["modifiers"]))
+            try:
+                self.scene.on_key_press(key, to_mods(event["modifiers"]))
+            except Exception as err:
+                # Reload exits are handled by Scene.run. Defer the signal until
+                # event dispatch returns, since rendercanvas logs callback errors.
+                from manimlib.scene.scene import EndScene
+                if not isinstance(err, EndScene):
+                    raise
+                self.scene._end_scene_requested = True
 
     def on_key_up(self, event: dict) -> None:
         self.note_event()

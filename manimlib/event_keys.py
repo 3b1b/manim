@@ -33,6 +33,8 @@ class Keys:
     CTRL = 0xE005
     ALT = 0xE006
     CMD = 0xE007
+    HOME = 0xE008
+    END = 0xE009
 
 
 class Mods:

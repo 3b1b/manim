@@ -11,6 +11,7 @@ struct FrameUniforms {
     camera_position: vec3f,
     pixel_size: f32,
     light_position: vec3f,
+    fovy: f32,
 }
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;

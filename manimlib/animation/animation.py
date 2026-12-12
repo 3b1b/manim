@@ -42,6 +42,11 @@ class Animation(object):
         # updating, call mobject.suspend_updating() before the animation
         suspend_mobject_updating: bool = False,
     ):
+        # Accept a no-argument Mobject class as a shorthand for an instance,
+        # e.g. ``ShowCreation(Sphere)``. Parameterized objects should still be
+        # instantiated explicitly, as in ``ShowCreation(Sphere(radius=2))``.
+        if isinstance(mobject, type) and issubclass(mobject, Mobject):
+            mobject = mobject()
         self._validate_input_type(mobject)
         self.mobject = mobject
         self.run_time = run_time
