@@ -739,37 +739,3 @@ class ControlsExample(Scene):
         self.textbox.set_value("Manim")
         # self.wait(60)
         # self.embed()
-
-
-class SkyboxExample(ThreeDScene):
-    def construct(self):
-        self.add_bloom(intensity=3.0, threshold=0.52, radius=5.0)
-        self.add(Skybox("skybox.png"))
-        self.add_sound("test.wav")  # starts at scene time 0
-
-        zone = self.new_zone("mechanical_work", camera_direction=OUT-UP/1.5)
-        zone.play(DrawBorderThenFill(MathTypst("\"Work\" = \"force\" times \"s\"").shift(UP * 2)))
-        axes = ThreeDAxes(
-            x_range=(-5, 5),
-            y_range=(-5, 5),
-            z_range=(-5, 5),
-        ).scale(0.5).shift(DOWN*2)
-        zone.play(ShowCreation(axes))
-        p = axes.get_graph(func=lambda x,y: np.sin(x)*np.sin(y),color=RED)
-        zone.play(ShowCreation(p))
-
-        self.wait(1)
-
-        energy = self.new_zone("energy", camera_direction=OUT)
-        sphere = Sphere(
-            radius=1.5,
-            color=RED,
-            shading=(0.2, 0.25, 0.15),
-        )
-        energy.play(ShowCreation(sphere))
-        self.go_to_zone("mechanical_work")
-        self.camera.frame.add_ambient_rotation(10 * DEG)
-        self.wait(8)
-
-
-# See https://github.com/3b1b/videos for many, many more
