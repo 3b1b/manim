@@ -157,83 +157,119 @@ class SpaceSkybox(ProceduralSkybox):
         **kwargs,
     ):
         shader_code = r"""
-fn hash_2d(p: vec2f) -> f32 {
-    return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453);
-}
+        // ─── Robust hashes (no sin → no plateaus / correlation flicker) ───────────────
 
-fn noise_2d(point: vec2f) -> f32 {
-    let cell = floor(point);
-    let local = fract(point);
-    let t = local;
-    let smooth_local = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+        fn hash_2d(p: vec2f) -> f32 {
+            var p3 = fract(vec3f(p.xyx) * vec3f(0.1031, 0.1030, 0.0973));
+            p3 += dot(p3, p3.yzx + 33.33);
+            return fract((p3.x + p3.y) * p3.z);
+        }
 
-    let c00 = hash_2d(cell + vec2f(0.0, 0.0));
-    let c10 = hash_2d(cell + vec2f(1.0, 0.0));
-    let c01 = hash_2d(cell + vec2f(0.0, 1.0));
-    let c11 = hash_2d(cell + vec2f(1.0, 1.0));
+        fn hash_3d(p: vec3f) -> f32 {
+            var p3 = fract(p * vec3f(0.1031, 0.1030, 0.0973));
+            p3 += dot(p3, p3.yzx + 33.33);
+            return fract((p3.x + p3.y) * p3.z);
+        }
 
-    let low = mix(c00, c10, smooth_local.x);
-    let high = mix(c01, c11, smooth_local.x);
-    return mix(low, high, smooth_local.y);
-}
+        // ─── 3D value noise + FBM (organic, seam-free, no UV rectangles) ─────────────
 
-fn direction_to_uv(direction: vec3f) -> vec2f {
-    let theta = atan2(direction.x, direction.z);
-    let phi = acos(clamp(direction.y, -1.0, 1.0));
-    return vec2f(
-        theta / (2.0 * 3.14159265) + 0.5,
-        phi / 3.14159265
-    );
-}
+        fn value_noise_3d(p: vec3f) -> f32 {
+            let i = floor(p);
+            let f = fract(p);
+            let u = f * f * (3.0 - 2.0 * f);
+            return mix(
+                mix(
+                    mix(hash_3d(i + vec3f(0.0, 0.0, 0.0)), hash_3d(i + vec3f(1.0, 0.0, 0.0)), u.x),
+                    mix(hash_3d(i + vec3f(0.0, 1.0, 0.0)), hash_3d(i + vec3f(1.0, 1.0, 0.0)), u.x),
+                    u.y),
+                mix(
+                    mix(hash_3d(i + vec3f(0.0, 0.0, 1.0)), hash_3d(i + vec3f(1.0, 0.0, 1.0)), u.x),
+                    mix(hash_3d(i + vec3f(0.0, 1.0, 1.0)), hash_3d(i + vec3f(1.0, 1.0, 1.0)), u.x),
+                    u.y),
+                u.z);
+        }
 
-fn nebula_noise(direction: vec3f) -> f32 {
-    let uv = direction_to_uv(direction);
-    let point = uv * 5.0;
-    return noise_2d(point);
-}
+        fn noise_2d(point: vec2f) -> f32 {
+            let cell = floor(point);
+            let t = fract(point);
+            let smooth_local = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+            let c00 = hash_2d(cell + vec2f(0.0, 0.0));
+            let c10 = hash_2d(cell + vec2f(1.0, 0.0));
+            let c01 = hash_2d(cell + vec2f(0.0, 1.0));
+            let c11 = hash_2d(cell + vec2f(1.0, 1.0));
+            let low = mix(c00, c10, smooth_local.x);
+            let high = mix(c01, c11, smooth_local.x);
+            return mix(low, high, smooth_local.y);
+        }
 
-fn star_layer(direction: vec3f, scale: f32, radius: f32) -> f32 {
-    let uv = direction_to_uv(direction);
-    let point = uv * scale;
-    let cell = floor(point);
-    let local = fract(point);
+        // Kept for compatibility, but no longer used for clouds/stars.
+        fn direction_to_uv(direction: vec3f) -> vec2f {
+            let theta = atan2(direction.x, direction.z);
+            let phi = acos(clamp(direction.y, -1.0, 1.0));
+            return vec2f(theta / (2.0 * 3.14159265) + 0.5, phi / 3.14159265);
+        }
 
-    let random_point = vec2f(
-        hash_2d(cell + vec2f(17.0, 3.0)),
-        hash_2d(cell + vec2f(5.0, 29.0))
-    );
+        // FIX: clouds are now 3D FBM → round, organic blobs instead of UV rectangles.
+        fn nebula_noise(direction: vec3f) -> f32 {
+            let n1 = value_noise_3d(direction * 2.2);
+            let n2 = value_noise_3d(direction * 4.4) * 0.5;
+            let n3 = value_noise_3d(direction * 8.8) * 0.25;
+            return (n1 + n2 + n3) / 1.75;
+        }
 
-    let distance_to_star = length(local - random_point);
-    let brightness = hash_2d(cell + vec2f(41.0, 19.0));
+        // FIX: stars use a 3D grid with FULL 3D distance → round points,
+        //      no seam line, no pole smearing, no flicker from camera motion.
+        fn star_layer(direction: vec3f, scale: f32, radius: f32, time: f32, twinkle_amount: f32) -> f32 {
+            let p = direction * scale;
+            let cell = floor(p);
+            let local = fract(p);
 
-    return (1.0 - smoothstep(radius * 0.18, radius, distance_to_star))
-        * smoothstep(0.73, 0.96, brightness);
-}
+            let star_pos = vec3f(
+                hash_3d(cell + vec3f(17.0, 3.0, 5.0)),
+                hash_3d(cell + vec3f(5.0, 29.0, 13.0)),
+                hash_3d(cell + vec3f(41.0, 19.0, 7.0)),
+            );
 
-fn procedural_skybox_color(direction: vec3f, time: f32, params: vec4f) -> vec4f {
-    let cloud = nebula_noise(direction + vec3f(0.2, 0.0, -0.3));
-    let band = exp(-abs(direction.y + 0.12) * 5.0);
-    let cloud_amount = smoothstep(0.34, 0.76, cloud) * band * params.y;
+            // 3D distance (the old f.xy / uv-only distance is what created the "lines").
+            let d = length(local - star_pos);
+            let brightness = hash_3d(cell + vec3f(73.0, 91.0, 3.0));
 
-    let uv = direction_to_uv(direction);
-    let nebula_color = mix(
-        vec3f(0.10, 0.16, 0.42),
-        vec3f(0.48, 0.12, 0.42),
-        smoothstep(0.35, 0.72, noise_2d(uv * 7.0 + vec2f(4.0, 1.0))),
-    );
+            let core = 1.0 - smoothstep(radius * 0.15, radius, d);
+            let gate = smoothstep(0.73, 0.96, brightness);
 
-    var rgb = vec3f(0.003, 0.006, 0.022) + nebula_color * cloud_amount * 0.72;
+            // Twinkle phase tied to the star's cell identity, NOT the camera direction,
+            // and mix() guarantees exactly 1.0 when twinkle_amount == 0.0.
+            let seed = hash_3d(cell + vec3f(101.0, 53.0, 17.0));
+            let tw = 0.5 + 0.5 * sin(time * 2.1 + seed * 6.2831853);
+            let twinkle_factor = mix(1.0, tw, twinkle_amount);
 
-    let density = max(params.x, 0.1);
-    let stars = star_layer(direction, 65.0 * density, 0.052)
-        + 0.8 * star_layer(direction, 145.0 * density, 0.042)
-        + 0.6 * star_layer(direction, 290.0 * density, 0.034);
+            return core * gate * twinkle_factor;
+        }
 
-    let twinkle_factor = 1.0 - params.z * (0.5 + 0.5 * sin(time * 2.1 + dot(direction, vec3f(11.0, 17.0, 23.0))));
-    rgb += vec3f(0.72, 0.82, 1.0) * stars * twinkle_factor * 1.8;
+        fn procedural_skybox_color(direction: vec3f, time: f32, params: vec4f) -> vec4f {
+            let cloud = nebula_noise(direction + vec3f(0.2, 0.0, -0.3));
+            let band = exp(-abs(direction.y + 0.12) * 5.0);
+            let cloud_amount = smoothstep(0.34, 0.76, cloud) * band * params.y;
 
-    return vec4f(rgb, 1.0);
-}
+            // FIX: color tint driven by 3D noise → no rectangular color patches.
+            let tint = smoothstep(0.35, 0.72, value_noise_3d(direction * 3.0 + vec3f(4.0, 1.0, 7.0)));
+            let nebula_color = mix(
+                vec3f(0.10, 0.16, 0.42),
+                vec3f(0.48, 0.12, 0.42),
+                tint,
+            );
+
+            var rgb = vec3f(0.003, 0.006, 0.022) + nebula_color * cloud_amount * 0.72;
+
+            let density = max(params.x, 0.1);
+            let stars = star_layer(direction, 6.0 * density, 0.12, time, params.z)
+                + 0.8 * star_layer(direction, 11.0 * density, 0.09, time, params.z)
+                + 0.6 * star_layer(direction, 18.0 * density, 0.07, time, params.z);
+
+            rgb += vec3f(0.72, 0.82, 1.0) * stars * 1.8;
+
+            return vec4f(rgb, 1.0);
+        }
 """
         super().__init__(
             shader_code,
