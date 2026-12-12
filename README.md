@@ -7,12 +7,14 @@ Features over Manim:
 - Hot reloading on file save
 - Audio synced to timeline for easy voiceover synchronization `self.add_sound("sound.wav")`
 - Skybox object (for cool visuals like a space skybox) `self.add(Skybox("skybox.png"))`
+- Procedural Skybox object for custom shaders `self.add(SpaceSkybox() # example procedural space skybox`
 - Bloom (looks nice) `self.add_bloom(intensity=3.0, threshold=0.52, radius=5.0)`
 - Zones
-- Styles and themes
+- Styles and themes for objects 
 - Upgraded library requirements to fix ManimGL's requirement of "setuptools<81" among others
 - Convenience functions like automatically making the camera face an object
-- 
+- Typst support (ManimCE has it but ManimGL does not)
+
 ## Zones
 What are zones? 
 They are named regions of space where you can put stuff, and easily go back and forth between them
@@ -26,8 +28,9 @@ zone1.play(ShowCreation(Text("test")))
 # You can even give it a direction on how to face the zone
 zone2 = self.new_zone("zone2",camera_direction=OUT) # makes a new zone that is automatically placed next to the previous one, and makes the camera face it
 zone1.play(ShowCreation(Text("test2")))
-self.go_to_zone("zone1")
+self.go_to_zone("zone1") # And you go back to the first one to explain it further
 ```
+
 
 ## Styles and Themes
 Phanim implements a Style and Theme system that gives custom looks to VMObjects (style) or full scenes (theme) for more originality.

@@ -78,6 +78,42 @@ class TypstExample(Scene):
 example, `MathTypst("sum_(k=1)^n k = (n(n + 1)) / 2")`. Existing `Tex` and
 `TexText` objects continue to use LaTeX.
 
+## Skyboxes
+
+`Skybox("skybox.png")` displays an equirectangular image behind the scene.
+For a generated background that needs no image asset, use `SpaceSkybox`:
+
+```python
+self.add(SpaceSkybox(
+    star_density=1.0,
+    nebula_strength=0.9,
+    twinkle=0.18,
+))
+```
+
+`ProceduralSkybox` is the reusable base class. Pass WGSL that defines
+`procedural_skybox_color(direction: vec3f, time: f32, params: vec4f) -> vec4f`;
+the supplied function can include helper functions. `direction` is a normalized
+world-space view ray, and `params` is the four-float block supplied to the
+constructor:
+
+```python
+gradient_shader = """
+fn procedural_skybox_color(direction: vec3f, time: f32, params: vec4f) -> vec4f {
+    let blend = smoothstep(-0.8, 0.6, direction.y);
+    return vec4f(mix(vec3f(0.01, 0.02, 0.08), vec3f(0.2, 0.45, 0.8), blend), 1.0);
+}
+"""
+self.add(ProceduralSkybox(gradient_shader))
+```
+
+`SpaceSkybox` inherits from `ProceduralSkybox` and supplies a star-and-nebula
+shader. `SpaceSkyboxExample` demonstrates it with a planet:
+
+```powershell
+uv run --no-project --python .venv\Scripts\python.exe -m manimlib example_scenes.py SpaceSkyboxExample
+```
+
 ## Style modifiers and themes
 
 `DrawnStyle` adds a jittered second contour, `CartoonStyle` adds a bold

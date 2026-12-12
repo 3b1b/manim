@@ -113,3 +113,130 @@ class Skybox(ImageMobject):
         ]
         self.data["im_coords"] = [(0, 0), (0, 1), (1, 0), (1, 1)]
         self.data["opacity"] = 1.0
+
+
+class ProceduralSkybox(Skybox):
+    """A camera-oriented skybox drawn by a caller-provided WGSL function.
+
+    ``shader_code`` must define ``procedural_skybox_color(direction, time, params)``
+    returning ``vec4f``. The function can include helper functions and receives a
+    normalized world-space view direction, scene time, and the four ``params`` values.
+    """
+
+    shader_file: str = "procedural_skybox.wgsl"
+
+    def __init__(
+        self,
+        shader_code: str,
+        params=(0.0, 0.0, 0.0, 0.0),
+        **kwargs,
+    ):
+        values = np.asarray(params, dtype=float)
+        if values.shape != (4,):
+            raise ValueError("ProceduralSkybox params must contain exactly four values")
+        kwargs.setdefault("is_fixed_in_frame", True)
+        kwargs.setdefault("z_index", -1000)
+        # Skip ImageMobject's required filename/texture setup. The inherited quad
+        # data and camera-facing geometry are still exactly what the skybox shader needs.
+        Mobject.__init__(self, **kwargs)
+        self.set_uniform(recurse=False, style_params=values)
+        self.replace_shader_code(
+            "///// INSERT PROCEDURAL SKYBOX FUNCTIONS HERE /////",
+            shader_code.strip(),
+        )
+
+
+class SpaceSkybox(ProceduralSkybox):
+    """A shader-generated outer-space skybox with stars and a colored nebula."""
+
+    def __init__(
+        self,
+        star_density: float = 1.0,
+        nebula_strength: float = 0.8,
+        twinkle: float = 0.2,
+        **kwargs,
+    ):
+        shader_code = r"""
+fn hash_2d(p: vec2f) -> f32 {
+    return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453);
+}
+
+fn noise_2d(point: vec2f) -> f32 {
+    let cell = floor(point);
+    let local = fract(point);
+    let t = local;
+    let smooth_local = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+
+    let c00 = hash_2d(cell + vec2f(0.0, 0.0));
+    let c10 = hash_2d(cell + vec2f(1.0, 0.0));
+    let c01 = hash_2d(cell + vec2f(0.0, 1.0));
+    let c11 = hash_2d(cell + vec2f(1.0, 1.0));
+
+    let low = mix(c00, c10, smooth_local.x);
+    let high = mix(c01, c11, smooth_local.x);
+    return mix(low, high, smooth_local.y);
+}
+
+fn direction_to_uv(direction: vec3f) -> vec2f {
+    let theta = atan2(direction.x, direction.z);
+    let phi = acos(clamp(direction.y, -1.0, 1.0));
+    return vec2f(
+        theta / (2.0 * 3.14159265) + 0.5,
+        phi / 3.14159265
+    );
+}
+
+fn nebula_noise(direction: vec3f) -> f32 {
+    let uv = direction_to_uv(direction);
+    let point = uv * 5.0;
+    return noise_2d(point);
+}
+
+fn star_layer(direction: vec3f, scale: f32, radius: f32) -> f32 {
+    let uv = direction_to_uv(direction);
+    let point = uv * scale;
+    let cell = floor(point);
+    let local = fract(point);
+
+    let random_point = vec2f(
+        hash_2d(cell + vec2f(17.0, 3.0)),
+        hash_2d(cell + vec2f(5.0, 29.0))
+    );
+
+    let distance_to_star = length(local - random_point);
+    let brightness = hash_2d(cell + vec2f(41.0, 19.0));
+
+    return (1.0 - smoothstep(radius * 0.18, radius, distance_to_star))
+        * smoothstep(0.73, 0.96, brightness);
+}
+
+fn procedural_skybox_color(direction: vec3f, time: f32, params: vec4f) -> vec4f {
+    let cloud = nebula_noise(direction + vec3f(0.2, 0.0, -0.3));
+    let band = exp(-abs(direction.y + 0.12) * 5.0);
+    let cloud_amount = smoothstep(0.34, 0.76, cloud) * band * params.y;
+
+    let uv = direction_to_uv(direction);
+    let nebula_color = mix(
+        vec3f(0.10, 0.16, 0.42),
+        vec3f(0.48, 0.12, 0.42),
+        smoothstep(0.35, 0.72, noise_2d(uv * 7.0 + vec2f(4.0, 1.0))),
+    );
+
+    var rgb = vec3f(0.003, 0.006, 0.022) + nebula_color * cloud_amount * 0.72;
+
+    let density = max(params.x, 0.1);
+    let stars = star_layer(direction, 65.0 * density, 0.052)
+        + 0.8 * star_layer(direction, 145.0 * density, 0.042)
+        + 0.6 * star_layer(direction, 290.0 * density, 0.034);
+
+    let twinkle_factor = 1.0 - params.z * (0.5 + 0.5 * sin(time * 2.1 + dot(direction, vec3f(11.0, 17.0, 23.0))));
+    rgb += vec3f(0.72, 0.82, 1.0) * stars * twinkle_factor * 1.8;
+
+    return vec4f(rgb, 1.0);
+}
+"""
+        super().__init__(
+            shader_code,
+            params=(star_density, nebula_strength, twinkle, 0.0),
+            **kwargs,
+        )

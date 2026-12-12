@@ -744,7 +744,7 @@ class ControlsExample(Scene):
 
 class PhanimLogo(Scene):
     def construct(self) -> None:
-        self.add(Skybox("skybox.png"))
+        self.add(SpaceSkybox())
         self.add_bloom(threshold=0.6, intensity=2, radius=6)
         cartoon = CartoonStyle(width=8, color=RED)
         pencil = ColoredPencilStyle()
@@ -792,6 +792,23 @@ class ColoredPencilShowcase(Scene):
         self.play(ShowCreation(square), ShowCreation(circle), run_time=2.5)
 
         self.wait(2)
+
+
+class SpaceSkyboxExample(ThreeDScene):
+    """Show a shader-generated nebula and star field without an image asset."""
+
+    def construct(self):
+        self.add(SpaceSkybox(star_density=1.0, nebula_strength=0.9, twinkle=0.18))
+        planet = Sphere(
+            radius=1.35,
+            color=Color("#e87848"),
+            shading=(0.35, 0.25, 0.3),
+            resolution=(48, 48),
+        ).shift(OUT * 2.5)
+        planet.rotate(20 * DEG, RIGHT)
+        self.add(planet)
+        self.camera.frame.add_ambient_rotation(0.35 * DEG)
+        self.wait(12)
 
 
 class FireShader(ShaderStyle):
