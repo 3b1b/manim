@@ -11,7 +11,8 @@ Features over Manim:
 - Zones
 - Styles and themes
 - Upgraded library requirements to fix ManimGL's requirement of "setuptools<81" among others
-
+- Convenience functions like automatically making the camera face an object
+- 
 ## Zones
 What are zones? 
 They are named regions of space where you can put stuff, and easily go back and forth between them
