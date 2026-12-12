@@ -764,7 +764,7 @@ class ColoredPencilShowcase(Scene):
     """Compare crosshatched and single-direction colored-pencil fills."""
 
     def construct(self):
-        self.add(SpaceSkybox(star_density=1.0, nebula_strength=5.9, twinkle=0.09))
+        self.add(SpaceSkybox(star_density=2.0, nebula_strength=1.9, twinkle=0.5))
 
         theme = Theme(ColoredPencilStyle(outline_width=1.6))
         self.set_theme(theme)
@@ -798,7 +798,7 @@ class SpaceSkyboxExample(ThreeDScene):
     """Show a shader-generated nebula and star field without an image asset."""
 
     def construct(self):
-        self.add(SpaceSkybox(star_density=1.0, nebula_strength=5.9, twinkle=0.09))
+        self.add(SpaceSkybox(star_density=2.0, nebula_strength=1.9, twinkle=0.5))
         planet = Sphere(
             radius=1.35,
             color=Color("#e87848"),
