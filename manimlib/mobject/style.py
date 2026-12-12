@@ -1,0 +1,430 @@
+"""Composable vector style modifiers and reusable scene themes."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+
+import numpy as np
+
+from manimlib.constants import BLACK
+from manimlib.mobject.mobject import Mobject
+from manimlib.mobject.types.vectorized_mobject import VMobject
+from manimlib.mobject.types.vectorized_mobject import VGroup
+from manimlib.mobject.boolean_ops import _convert_vmobject_to_skia_path
+from manimlib.utils.color import color_to_rgb
+from manimlib.utils.color import rgb_to_hex
+
+
+class StyleModifier(ABC):
+    """Base class for a reusable, idempotent mobject appearance modifier."""
+
+    def _signature(self) -> str:
+        options = tuple(sorted((key, repr(value)) for key, value in vars(self).items()))
+        return f"{type(self).__module__}.{type(self).__qualname__}:{options!r}"
+
+    def apply(self, mobject: Mobject) -> Mobject:
+        """Apply this modifier to every vector path in ``mobject``."""
+        self._apply_members(list(mobject.get_family()))
+        return mobject
+
+    def _apply_members(self, members: list[Mobject]) -> None:
+        signature = self._signature()
+        for member in members:
+            if not self.supports_member(member):
+                continue
+            if getattr(member, "_is_style_decoration", False):
+                continue
+            applied = set(getattr(member, "_applied_style_modifiers", ()))
+            if signature in applied:
+                continue
+            self.apply_to_vmobject(member)
+            applied.add(signature)
+            member._applied_style_modifiers = applied
+
+    @abstractmethod
+    def apply_to_vmobject(self, mobject: VMobject) -> None:
+        """Modify one vector path. Implementations should be repeat-safe."""
+
+    def supports_member(self, member: Mobject) -> bool:
+        return isinstance(member, VMobject) and member.has_points()
+
+
+class ShaderStyle(StyleModifier):
+    """Replace a vector fill/stroke or 3D surface fill's fragment color with WGSL code.
+
+    The snippet runs per pixel and can read ``color``, world-space ``point``,
+    ``normal``, ``frame.time``, and ``mob.style_params``. It must assign the
+    resulting ``vec4f`` back to ``color``. Filled 3D surfaces support ``target="fill"``;
+    they expose their interpolated world-space point and normal to the snippet.
+    ``params`` is four floats available
+    to the shader as ``mob.style_params``.
+    """
+
+    def __init__(
+        self,
+        wgsl_code: str,
+        target: str = "fill",
+        params=(0.0, 0.0, 0.0, 0.0),
+    ):
+        if target not in ("fill", "stroke"):
+            raise ValueError("ShaderStyle target must be 'fill' or 'stroke'")
+        values = np.asarray(params, dtype=float)
+        if values.shape != (4,):
+            raise ValueError("ShaderStyle params must contain exactly four values")
+        self.wgsl_code = wgsl_code.strip()
+        self.target = target
+        self.params = tuple(float(value) for value in values)
+
+    def apply_to_vmobject(self, mobject: VMobject) -> None:
+        if isinstance(mobject, VMobject):
+            if self.target == "fill" and not mobject.has_fill():
+                return
+            if self.target == "stroke" and not mobject.has_stroke():
+                return
+            placeholder = (
+                "///// INSERT FILL FRAGMENT COLOR HERE /////"
+                if self.target == "fill"
+                else "///// INSERT STROKE FRAGMENT COLOR HERE /////"
+            )
+        else:
+            # Surface mobjects have a fill shader but no vector stroke shader.
+            if self.target != "fill":
+                return
+            placeholder = "///// INSERT FILL FRAGMENT COLOR HERE /////"
+        mobject.set_uniform(recurse=False, style_params=self.params)
+        if isinstance(mobject, VMobject):
+            mobject.replace_shader_code(placeholder, self.wgsl_code, code_target=self.target)
+        else:
+            mobject.replace_shader_code(placeholder, self.wgsl_code)
+
+    def supports_member(self, member: Mobject) -> bool:
+        if isinstance(member, VMobject):
+            return member.has_points()
+        return (
+            self.target == "fill"
+            and member.shader_file in ("surface.wgsl", "textured_surface.wgsl")
+            and member.has_points()
+        )
+
+
+class WaterShader(ShaderStyle):
+    """A small animated water fill shader for examples and quick scenes."""
+
+    def __init__(
+        self,
+        frequency: float = 4.5,
+        speed: float = 1.4,
+        foam: float = 0.12,
+    ):
+        wgsl_code = """
+        let frequency = max(mob.style_params.x, 0.1);
+        let speed = mob.style_params.y;
+        let wave_a = sin(point.x * frequency + frame.time * speed);
+        let wave_b = cos(point.y * frequency * 1.7 - frame.time * speed * 0.73);
+        let depth = clamp(0.52 + 0.24 * wave_a + 0.18 * wave_b, 0.0, 1.0);
+        let foam_wave = max(
+            0.0,
+            sin((point.x + point.y * 0.7) * frequency * 1.5 + frame.time * speed * 1.8)
+        );
+        let foam = pow(foam_wave, 14.0) * mob.style_params.z;
+        let deep_blue = vec3f(0.012, 0.11, 0.28);
+        let shallow_blue = vec3f(0.025, 0.48, 0.68);
+        let water_color = mix(deep_blue, shallow_blue, depth) + vec3f(foam);
+        color = vec4f(water_color, color.a);
+        """
+        super().__init__(
+            wgsl_code,
+            target="fill",
+            params=(frequency, speed, foam, 0.0),
+        )
+
+
+class CartoonStyle(StyleModifier):
+    """Give vector shapes a bold backstroke like a cartoon ink outline."""
+
+    def __init__(self, color=BLACK, width: float = 7.0):
+        self.color = color
+        self.width = float(width)
+
+    def apply_to_vmobject(self, mobject: VMobject) -> None:
+        # Render the added outline just behind the original path. Keeping it as
+        # a separate layer leaves the object's existing fill and stroke intact.
+        backstroke = mobject.copy()
+        backstroke.clear()
+        backstroke.set_fill(opacity=0)
+        backstroke.set_stroke(
+            color=self.color,
+            width=max(self.width, mobject.get_stroke_width() + self.width),
+            opacity=1,
+            behind=False,
+        )
+        backstroke.z_index = mobject.z_index - 1e-3
+        backstroke._is_style_decoration = True
+        mobject.add(backstroke)
+
+
+def _add_rough_contour(
+    mobject: VMobject,
+    color,
+    roughness: float,
+    stroke_width: float,
+    opacity: float,
+    seed: int,
+) -> None:
+    """Add one stable, slightly irregular contour as a child path."""
+    if mobject.submobjects:
+        return
+    mobject.add(_make_rough_contour(mobject, color, roughness, stroke_width, opacity, seed))
+
+
+def _make_rough_contour(
+    mobject: VMobject,
+    color,
+    roughness: float,
+    stroke_width: float,
+    opacity: float,
+    seed: int,
+) -> VMobject:
+    sketch = mobject.copy()
+    sketch.set_fill(opacity=0)
+    amplitude = roughness * max(mobject.get_width(), mobject.get_height(), 0.5)
+    rng = np.random.default_rng(seed + len(mobject.get_points()))
+
+    def jitter(points: np.ndarray) -> np.ndarray:
+        offsets = rng.uniform(-amplitude, amplitude, points.shape)
+        if offsets.ndim > 1 and offsets.shape[-1] >= 3:
+            offsets[..., 2] = 0.0
+        return points + offsets
+
+    sketch.apply_points_function(jitter)
+    sketch.set_stroke(color=color, width=stroke_width, opacity=opacity, behind=False)
+    sketch.set_fill(opacity=0)
+    sketch._is_style_decoration = True
+    return sketch
+
+
+class DrawnStyle(StyleModifier):
+    """Add a lightly jittered second contour for a hand-drawn look.
+
+    The original fill remains intact. Filled paths get a sketch line in their fill
+    color; open paths get one in their stroke color. The additional contour is a
+    child mobject, so it follows ordinary transforms and animation interpolation.
+    """
+
+    def __init__(
+        self,
+        roughness: float = 0.018,
+        stroke_width: float = 1.8,
+        opacity: float = 0.55,
+        seed: int = 0,
+        color=None,
+    ):
+        if roughness < 0:
+            raise ValueError("roughness must be non-negative")
+        self.roughness = float(roughness)
+        self.stroke_width = float(stroke_width)
+        self.opacity = float(opacity)
+        self.seed = int(seed)
+        self.color = color
+
+    def apply_to_vmobject(self, mobject: VMobject) -> None:
+        # Restrict decorations to leaf paths: copying a parent with children would
+        # duplicate the whole group and compound the effect.
+        if mobject.submobjects:
+            return
+        if mobject.has_fill():
+            color = mobject.get_fill_color()
+        elif mobject.has_stroke():
+            color = mobject.get_stroke_color()
+        else:
+            return
+
+        _add_rough_contour(
+            mobject,
+            self.color or color,
+            self.roughness,
+            self.stroke_width,
+            self.opacity,
+            self.seed,
+        )
+
+
+class ColoredPencilStyle(StyleModifier):
+    """Fill vector shapes with clipped, hand-drawn pencil hatching.
+
+    Set ``crosshatch=True`` to add a second, lighter hatch direction. ``spacing``
+    is measured in scene units; line width uses Manim's usual stroke units.
+    """
+
+    def __init__(
+        self,
+        outline_color=None,
+        hatch_color=None,
+        spacing: float = 0.08,
+        stroke_width: float = 2.0,
+        outline_width: float = 4.5,
+        angle: float = 48,
+        opacity: float = 1.0, # Opacity of the hatch
+        crosshatch: bool = False,
+        crosshatch_opacity: float = 0.55, # Opacity of only the crossing lines
+        base_fill_opacity: float = 0.0,
+        roughness: float = 0.02,
+        seed: int = 2,
+    ):
+        if spacing <= 0:
+            raise ValueError("spacing must be greater than zero")
+        if stroke_width <= 0 or outline_width < 0:
+            raise ValueError("stroke_width must be positive and outline_width non-negative")
+        if not 0 <= base_fill_opacity <= 1:
+            raise ValueError("base_fill_opacity must be between 0 and 1")
+        self.outline_color = outline_color
+        self.hatch_color = hatch_color
+        self.spacing = float(spacing)
+        self.stroke_width = float(stroke_width)
+        self.outline_width = float(outline_width)
+        self.angle = float(angle)
+        self.crosshatch = bool(crosshatch)
+        self.crosshatch_opacity = float(crosshatch_opacity)
+        self.opacity = float(opacity)
+        self.base_fill_opacity = float(base_fill_opacity)
+        self.roughness = float(roughness)
+        self.seed = int(seed)
+
+    def apply_to_vmobject(self, mobject: VMobject) -> None:
+        if mobject.submobjects or not mobject.has_fill():
+            return
+
+        hatch_color = self.hatch_color
+        if hatch_color is None:
+            hatch_color = mobject.get_fill_color()
+
+        # Resolve defaults per object. A theme shares one modifier instance
+        # across many objects, so storing this value on `self` would leak the
+        # first object's stroke color into every later object.
+        outline_color = self.outline_color
+        if outline_color is None:
+            outline_color = mobject.get_stroke_color()
+
+        outline = _make_rough_contour(
+            mobject,
+            outline_color,
+            self.roughness,
+            self.outline_width,
+            0.9,
+            self.seed,
+        )
+        hatches = self._make_hatches(mobject, hatch_color)
+        # By default show only the pencil marks, without a solid fill beneath them.
+        mobject.set_fill(opacity=self.base_fill_opacity)
+        # Keep the hand-jittered contour, but remove the smooth original stroke.
+        mobject.set_stroke(width=0, opacity=0)
+        if hatches.submobjects:
+            mobject.add(hatches)
+        mobject.add(outline)
+
+    def _make_hatches(self, mobject: VMobject, color) -> VGroup:
+        fill_path = _convert_vmobject_to_skia_path(mobject)
+        points = mobject.get_points()
+        result = VGroup()
+        if len(points) < 3:
+            return result
+
+        corners = np.array([
+            [points[:, 0].min(), points[:, 1].min()],
+            [points[:, 0].min(), points[:, 1].max()],
+            [points[:, 0].max(), points[:, 1].min()],
+            [points[:, 0].max(), points[:, 1].max()],
+        ])
+        rng = np.random.default_rng(self.seed + 7919 * len(points))
+        angle_opacities = [(self.angle, self.opacity)]
+        if self.crosshatch:
+            angle_opacities.append((self.angle + 90, self.opacity * self.crosshatch_opacity))
+
+        for angle, line_opacity in angle_opacities:
+            layer = VMobject(
+                fill_opacity=0,
+                stroke_color=color,
+                stroke_width=self.stroke_width,
+                stroke_opacity=line_opacity,
+                flat_stroke=True,
+            )
+            theta = np.deg2rad(angle)
+            direction = np.array([np.cos(theta), np.sin(theta)])
+            normal = np.array([-direction[1], direction[0]])
+            normal_extents = corners @ normal
+            along_extents = corners @ direction
+            t_min, t_max = along_extents.min(), along_extents.max()
+            count = int(np.ceil((normal_extents.max() - normal_extents.min()) / self.spacing)) + 1
+            offsets = np.linspace(normal_extents.min(), normal_extents.max(), count)
+            sample_step = min(self.spacing * 0.45, 0.025)
+            samples_count = max(2, int(np.ceil((t_max - t_min) / sample_step)) + 1)
+            along_samples = np.linspace(t_min, t_max, samples_count)
+            path_points: list[np.ndarray] = []
+
+            for offset in offsets:
+                line_offset = offset + rng.uniform(-self.spacing * 0.12, self.spacing * 0.12)
+                samples = line_offset * normal + along_samples[:, None] * direction
+                inside = np.fromiter(
+                    (fill_path.contains((float(x), float(y))) for x, y in samples),
+                    dtype=bool,
+                    count=len(samples),
+                )
+                transitions = np.diff(np.pad(inside.astype(np.int8), (1, 1)))
+                starts = np.flatnonzero(transitions == 1)
+                ends = np.flatnonzero(transitions == -1)
+                for start, end in zip(starts, ends):
+                    if end - start < 2:
+                        continue
+                    # Sampling is only used to find the shape boundary. Store a
+                    # few points per stroke, instead of every sample, to keep
+                    # vector geometry and timeline snapshots compact.
+                    indices = np.linspace(start, end - 1, 5).round().astype(int)
+                    anchors = samples[indices].copy()
+                    noise = rng.normal(0, self.roughness * 0.7, len(anchors) - 2)
+                    anchors[1:-1] += noise[:, None] * normal
+                    stroke_points = [anchors[0]]
+                    for first, last in zip(anchors[:-1], anchors[1:]):
+                        stroke_points.extend(((first + last) / 2, last))
+
+                    if path_points:
+                        # The duplicate endpoint marks a new, open subpath in
+                        # VMobject's quadratic-curve point representation.
+                        path_points.extend((path_points[-1], stroke_points[0]))
+                        path_points.extend(stroke_points[1:])
+                    else:
+                        path_points.extend(stroke_points)
+
+            if path_points:
+                # One allocation per hatch direction avoids quadratic array
+                # growth from repeatedly calling add_line_to for every pencil mark.
+                xy_points = np.asarray(path_points, dtype=float)
+                xyz_points = np.column_stack((xy_points, np.zeros(len(xy_points))))
+                layer.set_points(xyz_points)
+                layer._is_style_decoration = True
+                result.add(layer)
+
+        result._is_style_decoration = True
+        return result
+
+
+class Theme:
+    """An ordered collection of modifiers for scene-wide styling."""
+
+    def __init__(self, *modifiers: StyleModifier):
+        self.modifiers = list(modifiers)
+
+    def apply(self, mobject: Mobject) -> Mobject:
+        for modifier in self.modifiers:
+            modifier.apply(mobject)
+        return mobject
+
+    def apply_new(self, mobject: Mobject, existing_members: set[Mobject]) -> Mobject:
+        """Apply modifiers only to family members not already in a scene."""
+        new_members = [member for member in mobject.get_family() if member not in existing_members]
+        for modifier in self.modifiers:
+            modifier._apply_members(new_members)
+        return mobject
+
+    def add(self, *modifiers: StyleModifier) -> Theme:
+        self.modifiers.extend(modifiers)
+        return self

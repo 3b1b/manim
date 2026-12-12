@@ -1,8 +1,4 @@
-[![pypi version](https://img.shields.io/pypi/v/manimgl?logo=pypi)](https://pypi.org/project/manimgl/)
-[![MIT License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat)](http://choosealicense.com/licenses/mit/)
-[![Manim Subreddit](https://img.shields.io/reddit/subreddit-subscribers/manim.svg?color=ff4301&label=reddit&logo=reddit)](https://www.reddit.com/r/manim/)
-[![Manim Discord](https://img.shields.io/discord/581738731934056449.svg?label=discord&logo=discord)](https://discord.com/invite/bYCyhM9Kz2)
-[![docs](https://github.com/3b1b/manim/workflows/docs/badge.svg)](https://3b1b.github.io/manim/)
+![style showcase](logo/phanimlogo.png)
 
 # Phanim
 Phanim is a fork of Manim with a few changes to make cooler physics animations (hence the name).
@@ -13,6 +9,7 @@ Features over Manim:
 - Skybox object (for cool visuals like a space skybox) `self.add(Skybox("skybox.png"))`
 - Bloom (looks nice) `self.add_bloom(intensity=3.0, threshold=0.52, radius=5.0)`
 - Zones
+- Styles and themes
 - Upgraded library requirements to fix ManimGL's requirement of "setuptools<81" among others
 
 ## Zones
@@ -31,7 +28,17 @@ zone1.play(ShowCreation(Text("test2")))
 self.go_to_zone("zone1")
 ```
 
+## Styles and Themes
+Phanim implements a Style and Theme system that gives custom looks to VMObjects (style) or full scenes (theme) for more originality.
+For example, a `ColoredPencilStyle` can be applied to a VMObject to give it a nice hand-drawn look.
+A `CartoonStyle` can be applied for a thick background outline to any VMObject, and so on.
+![style showcase](logo/styleshowcase.png)
 
+These styles can modify the fill and stroke vector paths of objects, and even apply **custom shaders** to them.
+![shader showcase](logo/watershader.png)
+
+## On AI
+Most modifications on this fork have been written by AI. My only input has been asking for features, making the example scenes, and having a mild understanding of how Manim and graphics works. I'm generally against vibe coding because it produces bad code that you don't understand. However, unlike most of my projects that I do for fun, I made this project out of the necessity to achieve the kind of visuals I'd like for my videos without losing as much time, as I'm busy studying and don't have enough time to make the animations in Blender, and the style I aim for is not possible or reasonable in stock Manim.
 
 ## Using phanim
 Try running the following:

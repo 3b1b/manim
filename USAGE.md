@@ -78,6 +78,77 @@ class TypstExample(Scene):
 example, `MathTypst("sum_(k=1)^n k = (n(n + 1)) / 2")`. Existing `Tex` and
 `TexText` objects continue to use LaTeX.
 
+## Style modifiers and themes
+
+`DrawnStyle` adds a jittered second contour, `CartoonStyle` adds a bold
+backstroke, and `ColoredPencilStyle` adds clipped pencil hatching to filled
+vector shapes. Apply a modifier directly to one object, or use a `Theme` to style
+objects added to a scene while that theme is active:
+
+```python
+from manimlib import *
+
+shape = Circle(color=BLUE, fill_opacity=1)
+DrawnStyle(roughness=0.02).apply(shape)
+
+class ThemedScene(Scene):
+    def construct(self):
+        self.set_theme(Theme(
+            DrawnStyle(seed=4),
+            CartoonStyle(width=7),
+        ))
+        self.add(Circle(color=YELLOW, fill_opacity=1))
+```
+
+For a colored-pencil fill, the solid base fill is transparent by default, so
+only the pencil marks show. Set `base_fill_opacity` for a light paper tint, and
+set `crosshatch=True` to add a second hatch direction:
+
+```python
+shape = Square(color="#F2A36B", fill_opacity=1)
+ColoredPencilStyle(
+    outline_color="#DED9FF",
+    hatch_color="#7B3E35",
+    spacing=0.045,
+    crosshatch=True,
+).apply(shape)
+```
+
+### Fill and stroke shader styles
+
+`ShaderStyle` inserts WGSL into a vector fill or stroke fragment shader. Fill
+shaders also work on 3D `Surface` objects such as `Sphere`, and on textured
+surfaces. The snippet can read `color`, world-space `point`, `normal`,
+`frame.time`, and the four values in `mob.style_params`; it assigns the output
+back to `color`:
+
+```python
+water = Rectangle(width=10, height=5, fill_opacity=1)
+WaterShader(frequency=4.2, speed=1.3, foam=0.16).apply(water)
+
+sphere = Sphere(radius=1.5)
+WaterShader().apply(sphere)
+```
+
+`WaterShaderExample` in `example_scenes.py` shows an animated water fill. To
+write a custom `ShaderStyle`, pass a WGSL snippet and optionally select
+`target="fill"` or `target="stroke"` and four numeric `params`.
+
+Run the water example with:
+
+```powershell
+uv run --no-project --python .venv\Scripts\python.exe -m manimlib example_scenes.py WaterShaderExample
+```
+
+`self.set_theme(None)` stops the theme from applying to future objects; styling
+already applied stays on those objects. Run the visual showcase with:
+
+Use `ColoredPencilShowcase` to preview both crosshatched and single-direction fills.
+
+```powershell
+uv run --no-project --python .venv\Scripts\python.exe -m manimlib example_scenes.py ColoredPencilShowcase
+```
+
 ## Preview and hot reload
 
 Start a scene without `-w` to open the interactive preview:

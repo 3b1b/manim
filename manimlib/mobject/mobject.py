@@ -160,6 +160,7 @@ class Mobject(object):
         # Anything left unmentioned starts at zero, as with data
         self.uniforms: Uniforms = Uniforms(self.uniform_dtype)
         self.uniforms["shading"] = self.shading
+        self.uniforms["style_params"] = np.zeros(4)
 
     def init_colors(self):
         self.set_color(self.color, self.opacity)
@@ -713,7 +714,17 @@ class Mobject(object):
             sm1.textures = {name: src.copy() for name, src in sm2.textures.items()}
             sm1.texture_filter = sm2.texture_filter
             sm1.depth_test = sm2.depth_test
+            if sm1.shader_code_replacements != sm2.shader_code_replacements:
+                sm1.shader_code_replacements = dict(sm2.shader_code_replacements)
+            if hasattr(sm2, "shader_code_target"):
+                sm1.shader_code_target = sm2.shader_code_target
+            elif hasattr(sm1, "shader_code_target"):
+                del sm1.shader_code_target
             sm1._needs_new_bounding_box = sm2._needs_new_bounding_box
+            if hasattr(sm2, "_applied_style_modifiers"):
+                sm1._applied_style_modifiers = set(sm2._applied_style_modifiers)
+            if getattr(sm2, "_is_style_decoration", False):
+                sm1._is_style_decoration = True
         # Make sure named family members carry over
         for attr, value in list(mobject.__dict__.items()):
             if isinstance(value, Mobject) and value in family2:

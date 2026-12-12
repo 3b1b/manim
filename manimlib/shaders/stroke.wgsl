@@ -63,6 +63,8 @@ struct VertexOutput {
     // antialias width
     @location(2) dist_to_aaw: f32,
     @location(3) half_width_to_aaw: f32,
+    @location(4) point: vec3f,
+    @location(5) normal: vec3f,
 }
 
 fn point_on_quadratic(t: f32, c0: vec3f, c1: vec3f, c2: vec3f) -> vec3f {
@@ -375,6 +377,8 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
     let projection = project_point(point + dist_to_curve * step);
     out.position = projection.position;
     out.clip_distances = projection.clip_distances;
+    out.point = point;
+    out.normal = facing_normal;
     return out;
 }
 
@@ -382,6 +386,9 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
 fn fs_main(in: VertexOutput) -> @location(0) vec4f {
     clip_test(in.clip_distances);
     var color = in.color;
+    let point = in.point;
+    let normal = in.normal;
+    ///// INSERT STROKE FRAGMENT COLOR HERE /////
     // A signed distance to the region around the curve which is to be colored
     let signed_dist_to_region = abs(in.dist_to_aaw) - in.half_width_to_aaw;
     color.a *= 1.0 - smoothstep(-0.5, 0.5, signed_dist_to_region);

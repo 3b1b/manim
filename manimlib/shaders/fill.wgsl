@@ -33,6 +33,9 @@ struct VertexOutput {
     @location(2) fill_all: f32,
     // uv space is where the curve coincides with y = x^2
     @location(3) uv_coords: vec2f,
+    // World position is interpolated per fragment for fill style shaders.
+    @location(4) point: vec3f,
+    @location(5) normal: vec3f,
 }
 
 @vertex
@@ -85,6 +88,8 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
 
     var uv = SIMPLE_QUADRATIC;
     out.uv_coords = uv[corner_index];
+    out.point = point;
+    out.normal = mob.unit_normal;
     out.color = finalize_color(fill_color_at(point), point, mob.unit_normal);
     let projection = project_point(point);
     out.position = projection.position;
@@ -103,5 +108,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
     colored in.
     */
     if (in.fill_all == 0.0 && in.uv_coords.y < in.uv_coords.x * in.uv_coords.x) { discard; }
-    return in.color;
+    var color = in.color;
+    let point = in.point;
+    let normal = in.normal;
+    ///// INSERT FILL FRAGMENT COLOR HERE /////
+    return color;
 }

@@ -1,8 +1,8 @@
-from manimlib import camera
-from manimlib.renderer import texture
 import numpy as np
 
 from manimlib import *
+from manimlib import camera
+from manimlib.renderer import texture
 
 # To watch one of these scenes, run the following:
 # manimgl example_scenes.py OpeningManimExample
@@ -739,3 +739,116 @@ class ControlsExample(Scene):
         self.textbox.set_value("Manim")
         # self.wait(60)
         # self.embed()
+        #
+
+
+class PhanimLogo(Scene):
+    def construct(self) -> None:
+        self.add(Skybox("skybox.png"))
+        self.add_bloom(threshold=0.6, intensity=2, radius=6)
+        cartoon = CartoonStyle(width=8, color=RED)
+        pencil = ColoredPencilStyle()
+        P = Tex("P").shift(LEFT * 1.25).scale(5)
+        h = Tex("h").shift(RIGHT * 1.25).scale(5)
+        anim = Tex("an \\vec{i}m").shift(RIGHT * 5).shift(UP*0.32).scale(5)
+        cartoon.apply(P)
+        pencil.apply(h)
+        self.frame.shift(RIGHT*2.6)
+        self.play(DrawBorderThenFill(P))
+        self.play(ShowCreation(FunctionGraph(function=lambda x: (np.sin(15*x)**2-0.5)*0.5 - 0.2*x, x_range=(-0.48,0.77,0.01))))
+
+        self.play(DrawBorderThenFill(h))
+        self.play(DrawBorderThenFill(anim))
+
+class ColoredPencilShowcase(Scene):
+    """Compare crosshatched and single-direction colored-pencil fills."""
+
+    def construct(self):
+        self.add(Skybox("skybox.png"))
+
+        theme = Theme(ColoredPencilStyle(outline_width=1.6))
+        self.set_theme(theme)
+        title = Text("Colored pencil hatching", font_size=44).to_edge(UP)
+        self.add(title)
+
+        square = Square(side_length=2.3, color=RED, stroke_color=WHITE, fill_opacity=1)
+        circle = Circle(radius=1.15, color=BLUE, stroke_color=YELLOW, fill_opacity=1)
+        square.shift(LEFT * 2.2)
+        circle.shift(RIGHT * 2.2)
+        self.set_theme(theme)
+
+        labels = VGroup(
+            Text("Crosshatch", font_size=26).next_to(square, DOWN, buff=0.45),
+            Text("Single hatch", font_size=26).next_to(circle, DOWN, buff=0.45),
+        )
+        self.add(labels)
+        self.set_theme(None)
+
+        crosshatch = ColoredPencilStyle(outline_width=1.6, crosshatch=True, crosshatch_opacity=0.4)
+        crosshatch.apply(square)
+        noncross = ColoredPencilStyle(outline_width=1.6, crosshatch=False)
+        noncross.apply(circle)
+
+        self.play(ShowCreation(square), ShowCreation(circle), run_time=2.5)
+
+        self.wait(2)
+
+
+class FireShader(ShaderStyle):
+    """A small animated water fill shader for examples and quick scenes."""
+
+    def __init__(
+        self,
+        frequency: float = 4.5,
+        speed: float = 1.4,
+        foam: float = 0.12,
+    ):
+        wgsl_code = """
+        let frequency = max(mob.style_params.x, 0.1);
+        let speed = mob.style_params.y;
+        let wave_a = sin(point.x * frequency + frame.time * speed);
+        let wave_b = cos(point.y * frequency * 1.7 - frame.time * speed * 0.73);
+        let depth = clamp(0.52 + 0.24 * wave_a + 0.18 * wave_b, 0.0, 1.0);
+        let foam_wave = max(
+            0.0,
+            sin((point.x + point.y * 0.7) * frequency * 1.5 + frame.time * speed * 1.8)
+        );
+        let red = vec3f(0.8, 0.38, 0.05);
+        let orange = vec3f(0.35, 0.20, 0.02);
+        let fire_color = mix(red, orange, depth);
+        color = vec4f(fire_color, color.a);
+        """
+        super().__init__(
+            wgsl_code,
+            target="fill",
+            params=(frequency, speed, foam, 0.0),
+        )
+
+
+class WaterShaderExample(Scene):
+    """A per-pixel animated water fill driven by scene time."""
+
+    def construct(self):
+        shader = WaterShader(frequency=4.2, speed=1.3, foam=0.16)
+        shader2 = FireShader(frequency=4.2, speed=1.3, foam=0.16)
+        water = Circle(
+            fill_color=BLUE,
+            fill_opacity=1,
+            stroke_color=WHITE,
+            stroke_width=2,
+        )
+        water.shift(DOWN * 0.3+LEFT*3)
+
+        threeD = Sphere(radius=1.35, color=BLUE, resolution=(48, 48)).to_edge(RIGHT * 3)
+
+        title = Text("Water shader", font_size=72, stroke_width =1.5).next_to(water, DOWN)
+        titlef = Text("Fire shader", font_size=72, stroke_width =1.5).next_to(threeD, DOWN)
+        title2 = Text("The shader works on complex vector fills and 3D surfaces", font_size=30).to_edge(UP)
+        shader.apply(water)
+        shader.apply(title)
+        shader2.apply(threeD)
+        shader2.apply(titlef)
+        self.add(water, title, title2, titlef, threeD)
+        self.wait(1)
+        self.play(self.frame.animate.rotate(PI/4, RIGHT))
+        self.wait(10)

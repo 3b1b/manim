@@ -155,7 +155,6 @@ dmypy.json
 # For manim
 /videos
 /custom_config.yml
-test.py
 CLAUDE.md
 
 # LaTeX scratch files, regenerated whenever Tex is rendered

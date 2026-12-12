@@ -55,5 +55,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
 
     var result = finalize_color(color, in.point, in.unit_normal);
     result.a = in.opacity;
-    return result;
+    color = result;
+    let point = in.point;
+    let normal = in.unit_normal;
+    ///// INSERT FILL FRAGMENT COLOR HERE /////
+    return color;
 }

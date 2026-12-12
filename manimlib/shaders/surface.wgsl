@@ -14,6 +14,8 @@ struct VertexOutput {
     @builtin(position) position: vec4f,
     @location(0) clip_distances: vec4f,
     @location(1) color: vec4f,
+    @location(2) point: vec3f,
+    @location(3) normal: vec3f,
 }
 
 @vertex
@@ -27,6 +29,8 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
     let projection = project_point(vertex.point);
     out.position = projection.position;
     out.clip_distances = projection.clip_distances;
+    out.point = vertex.point;
+    out.normal = vertex.normal;
     out.color = finalize_color(
         read_vec4(vertex.index, DATA_OFFSET_rgba), vertex.point, vertex.normal,
     );
@@ -36,5 +40,9 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4f {
     clip_test(in.clip_distances);
-    return in.color;
+    var color = in.color;
+    let point = in.point;
+    let normal = in.normal;
+    ///// INSERT FILL FRAGMENT COLOR HERE /////
+    return color;
 }

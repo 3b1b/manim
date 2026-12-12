@@ -128,6 +128,7 @@ class Camera(object):
         self.default_pixel_shape = resolution  # Rename?
         self.fps = fps
         self.light_source_position = light_source_position
+        self.animation_time = 0.0
         self.samples = samples
         self.bundle_draws = bundle_draws
         self.draw_together = draw_together
@@ -378,6 +379,7 @@ class Camera(object):
             camera_position=frame.get_implied_camera_location(),
             light_position=self.light_source.get_location(),
             fovy=frame.get_field_of_view(),
+            time=self.animation_time,
         )
 
 

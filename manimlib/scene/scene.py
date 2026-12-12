@@ -26,6 +26,7 @@ from manimlib.mobject.mobject import _AnimationBuilder
 from manimlib.mobject.mobject import Group
 from manimlib.mobject.mobject import Mobject
 from manimlib.mobject.mobject import Point
+from manimlib.mobject.style import Theme
 from manimlib.mobject.types.vectorized_mobject import VGroup
 from manimlib.mobject.types.vectorized_mobject import VMobject
 from manimlib.scene.scene_embed import InteractiveSceneEmbed
@@ -145,6 +146,7 @@ class Scene(object):
         self._pending_file_since: float | None = None
         self._reload_state: dict | None = None
         self._end_scene_requested = False
+        self.theme: Theme | None = None
 
         if self.start_at_animation_number is not None:
             self.skip_animations = True
@@ -393,6 +395,7 @@ class Scene(object):
         mobjects = self.mobjects
         if self.window and self.timeline.should_show_overlay():
             mobjects = [*self.mobjects, *self.timeline.get_overlay_mobjects()]
+        self.camera.animation_time = self.time
         self.camera.capture(*mobjects)
 
         if self.window and not self.skip_animations:
@@ -459,6 +462,10 @@ class Scene(object):
         Mobjects will be displayed, from background to
         foreground in the order with which they are added.
         """
+        if self.theme is not None:
+            existing_members = set(self.get_mobject_family_members())
+            for mobject in new_mobjects:
+                self.theme.apply_new(mobject, existing_members)
         self.remove(*new_mobjects)
         self.mobjects += new_mobjects
         # No reordering by z_index here: this list stays in the order things were added, and
@@ -481,6 +488,11 @@ class Scene(object):
             lambda m: isinstance(m, Mobject),
             values
         ))
+        return self
+
+    def set_theme(self, theme: Theme | None) -> Scene:
+        """Set a theme for mobjects added after this call."""
+        self.theme = theme
         return self
 
     @affects_mobject_list
@@ -681,6 +693,11 @@ class Scene(object):
     def begin_animations(self, animations: Iterable[Animation]) -> None:
         all_mobjects = set(self.get_mobject_family_members())
         for animation in animations:
+            family = animation.mobject.get_family()
+            drawn = [mob for mob in family if mob.has_points()]
+            shown_already = len(drawn) > 0 and all(mob in all_mobjects for mob in drawn)
+            if self.theme is not None and animation.mobject not in all_mobjects and not shown_already:
+                self.theme.apply_new(animation.mobject, all_mobjects)
             animation.begin()
             # Anything animated that's not already in the
             # scene gets added to the scene.  Note, for
@@ -691,9 +708,6 @@ class Scene(object):
             # itself already on screen, though, and restructuring for its
             # sake would cost its ancestors whatever points they draw
             # themselves, so leave the scene as it is.
-            family = animation.mobject.get_family()
-            drawn = [mob for mob in family if mob.has_points()]
-            shown_already = len(drawn) > 0 and all(mob in all_mobjects for mob in drawn)
             if animation.mobject not in all_mobjects and not shown_already:
                 self.add(animation.mobject)
                 all_mobjects = all_mobjects.union(family)

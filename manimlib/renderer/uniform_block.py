@@ -25,6 +25,8 @@ COMMON_UNIFORMS = (
     ("clip_plane1", 4),
     ("clip_plane2", 4),
     ("clip_plane3", 4),
+    # Generic four-value block for shader styles on vector paths and surfaces.
+    ("style_params", 4),
 )
 # What a block member of each size is called in a shader. A mat4 is in there, being four vec4
 # columns and nothing else; a mat3 is not, its columns being padded out to vec4.

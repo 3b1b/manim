@@ -51,6 +51,7 @@ surfaces inside `construct()` can briefly delay preview generation.
 | `USAGE.md` | This fork's local installation, `uv`, preview, render, audio, and Typst instructions. |
 | `STRUCTURE.md` | This architecture and file reference. |
 | `example_scenes.py` | Example scenes for the fork's Manim objects and added features. Use it as a working API reference. |
+| `test.py` | Live preview showcase scenes for style modifiers, including `StyleShowcase` and `ColoredPencilShowcase`. |
 | `setup.py` | Delegates package setup to setuptools. |
 | `setup.cfg` | Package metadata, supported Python versions, dependencies, optional Typst extra, and console entry points. |
 | `pyproject.toml` | Build backend configuration for setuptools. |
@@ -82,7 +83,7 @@ surfaces inside `construct()` can briefly delay preview generation.
 
 | File | Purpose |
 | --- | --- |
-| `scene/scene.py` | Core `Scene` class: construct/play/wait, add/remove mobjects, camera helpers, zones, reload handling, sound placement, and per-frame updates. Start here for changes to scene behavior. |
+| `scene/scene.py` | Core `Scene` class: construct/play/wait, add/remove mobjects, camera helpers, zones, reload handling, sound placement, themes, and per-frame updates. Start here for changes to scene behavior. |
 | `scene/interactive_scene.py` | Interactive scene subclass and controls for camera and user interaction. |
 | `scene/timeline.py` | Timeline frames and segments, state snapshots, seeking, playback transport, live preview catch-up, and synchronization with preview audio. |
 | `scene/zone.py` | Zone groups and their `play()` shorthand; stores zone placement and camera-facing direction behavior. |
@@ -114,6 +115,7 @@ that animations and updaters can change.
 | `mobject/functions.py` | Function-backed mobject helpers. |
 | `mobject/boolean_ops.py` | Vector path union, difference, intersection, and exclusion. |
 | `mobject/shape_matchers.py` | Helper shapes positioned around or across other shapes, such as surrounding rectangles and crosses. |
+| `mobject/style.py` | Reusable style modifiers, including Drawn, Cartoon, Colored Pencil, and fragment-shader styles, plus ordered `Theme` composition. |
 | `mobject/frame.py` | Screen-sized rectangles and fade overlays. |
 | `mobject/interactive.py` | Mobjects designed for interactive scene use. |
 | `mobject/svg/svg_mobject.py` | Imports SVG files or strings into vector mobjects; this is also the SVG bridge used by Typst and LaTeX. |
