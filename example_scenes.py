@@ -868,6 +868,7 @@ class WaterShaderExample(Scene):
     """A per-pixel animated water fill driven by scene time."""
 
     def construct(self):
+        self.add(SpaceSkybox(nebula_strength=0.0))
         shader = WaterShader(frequency=4.2, speed=1.3, foam=0.16)
         shader2 = FireShader(frequency=4.2, speed=1.3, foam=0.16)
         water = Circle(
