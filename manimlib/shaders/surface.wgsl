@@ -26,9 +26,8 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
         out.position = vec4f(0.0, 0.0, 0.0, 1.0);
         return out;
     }
-    var point = vertex.point;
-    var normal = vertex.normal;
-    ///// INSERT FILL VERTEX POSITION HERE /////
+    let point = vertex.point;
+    let normal = vertex.normal;
     let projection = project_point(point);
     out.position = projection.position;
     out.clip_distances = projection.clip_distances;

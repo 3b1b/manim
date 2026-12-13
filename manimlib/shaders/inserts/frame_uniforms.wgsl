@@ -13,6 +13,15 @@ struct FrameUniforms {
     light_position: vec3f,
     fovy: f32,
     time: f32,
+    ambient_color: vec3f,
+    ambient_intensity: f32,
+    key_color: vec4f,
+    fill_position: vec3f,
+    fill_intensity: f32,
+    fill_color: vec4f,
+    rim_position: vec3f,
+    rim_intensity: f32,
+    rim_color: vec4f,
 }
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;

@@ -43,6 +43,15 @@ FRAME_UNIFORMS = (
     ("light_position", 3),
     ("fovy", 1),
     ("time", 1),
+    ("ambient_color", 3),
+    ("ambient_intensity", 1),
+    ("key_color", 4),
+    ("fill_position", 3),
+    ("fill_intensity", 1),
+    ("fill_color", 4),
+    ("rim_position", 3),
+    ("rim_intensity", 1),
+    ("rim_color", 4),
 )
 FRAME_DTYPE = uniform_block_dtype(*FRAME_UNIFORMS)
 

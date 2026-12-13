@@ -897,10 +897,14 @@ class VertexShaderStyleExample(ThreeDScene):
     def construct(self):
         self.add(SpaceSkybox())
         self.add_bloom()
+        self.camera.set_lighting(
+            ambient_intensity=0.16,
+            fill=Light([8, 2, 5], color=BLUE_A, intensity=0.2),
+            rim=Light([-4, -8, 6], color=WHITE, intensity=0.35),
+        )
         sphere = Sphere(
             radius=2,
             color=BLUE,
-            shading=(0.3, 0.25, 0.2),
             resolution=(64, 48),
         ).shift(LEFT*2.5)
         sphere2 = Sphere(

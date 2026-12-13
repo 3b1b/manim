@@ -37,13 +37,20 @@ fn grid_point(rc: vec2i) -> vec3f {
     return read_vec3(grid_index(rc), DATA_OFFSET_point);
 }
 
+fn apply_surface_vertex_style(point_in: vec3f, normal_in: vec3f) -> vec3f {
+    var point = point_in;
+    var normal = normal_in;
+    ///// INSERT FILL VERTEX POSITION HERE /////
+    return point;
+}
+
 /*
 Which way the surface faces at a point of the grid, from the directions it runs in either
 way from there, crossed with one another. Stepping to both neighbors, rather than to one,
-keeps this from depending on which corner of which square a vertex is, and clamping at the
-edges of the grid leaves the step one sided there.
+keeps this from depending on which corner of which square a vertex is. Clamping at the edges
+of the grid leaves the step one sided there.
 */
-fn grid_normal(rc: vec2i) -> vec3f {
+fn grid_normal_raw(rc: vec2i) -> vec3f {
     let row = vec2i(1, 0);
     let col = vec2i(0, 1);
     var du = grid_point(rc + row) - grid_point(rc - row);
@@ -65,6 +72,36 @@ fn grid_normal(rc: vec2i) -> vec3f {
     }
     if (length(dv) < DEGENERATE_STEP) {
         dv = grid_point(rc + col - row) - grid_point(rc - col - row);
+    }
+    return normalize(cross(du, dv));
+}
+
+fn styled_grid_point(rc: vec2i) -> vec3f {
+    let normal = grid_normal_raw(rc);
+    return apply_surface_vertex_style(grid_point(rc), normal);
+}
+
+/*
+Normals used for lighting follow the same styled points that are sent to the rasterizer.
+Using the original normal to evaluate the style avoids recursive normal calculations while
+still accounting for displacements in the neighboring grid samples.
+*/
+fn grid_normal_styled(rc: vec2i) -> vec3f {
+    let row = vec2i(1, 0);
+    let col = vec2i(0, 1);
+    var du = styled_grid_point(rc + row) - styled_grid_point(rc - row);
+    var dv = styled_grid_point(rc + col) - styled_grid_point(rc - col);
+    if (length(du) < DEGENERATE_STEP) {
+        du = styled_grid_point(rc + row + col) - styled_grid_point(rc - row + col);
+    }
+    if (length(du) < DEGENERATE_STEP) {
+        du = styled_grid_point(rc + row - col) - styled_grid_point(rc - row - col);
+    }
+    if (length(dv) < DEGENERATE_STEP) {
+        dv = styled_grid_point(rc + col + row) - styled_grid_point(rc - col + row);
+    }
+    if (length(dv) < DEGENERATE_STEP) {
+        dv = styled_grid_point(rc + col - row) - styled_grid_point(rc - col - row);
     }
     return normalize(cross(du, dv));
 }
@@ -100,7 +137,7 @@ fn read_surface_vertex(vertex_index: u32) -> SurfaceVertex {
     rc += corners[vertex_index % VERTS_PER_SQUARE];
 
     out.index = grid_index(rc);
-    out.point = grid_point(rc);
-    out.normal = grid_normal(rc);
+    out.point = styled_grid_point(rc);
+    out.normal = grid_normal_styled(rc);
     return out;
 }

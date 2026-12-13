@@ -190,6 +190,10 @@ class Scene(object):
             getattr(manim_config.run, "reload_state", None)
             if self.window is not None else None
         )
+        if self._reload_state is not None:
+            view_offset = self._reload_state.get("camera_view_offset")
+            if view_offset is not None:
+                self.camera.set_preview_view_offset(view_offset)
         self.file_writer.begin()
 
         self.setup()
@@ -359,6 +363,11 @@ class Scene(object):
             return
 
         log.info("Scene file changed; restarting preview")
+        # Shader files and their #INSERT dependencies are cached after first use.
+        # A scene reload can change Python-provided shader snippets, but it must
+        # also pick up edits to WGSL files before the new scene builds materials.
+        from manimlib.renderer.shader_source import read_shader_file
+        read_shader_file.cache_clear()
         # If another save lands while a previous version is rebuilding, retain
         # the user's original playhead and transport state. The reconstruction
         # timeline itself temporarily reports playing while it catches up.
@@ -369,6 +378,9 @@ class Scene(object):
                 "time": self.timeline.current_time,
                 "is_playing": self.timeline.is_playing,
             }
+        )
+        manim_config.run.reload_state["camera_view_offset"] = (
+            self.camera.get_preview_view_offset()
         )
         manim_config.run.is_reload = True
         raise EndScene()

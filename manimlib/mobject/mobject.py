@@ -1460,11 +1460,7 @@ class Mobject(object):
         shadow: float | None = None,
         recurse: bool = True
     ) -> Self:
-        """
-        Larger reflectiveness makes things brighter when facing the light
-        Larger shadow makes faces opposite the light darker
-        Makes parts bright where light gets reflected toward the camera
-        """
+        """Set legacy direct-light response: diffuse tint, specular gloss, and back-face darkening."""
         for mob in self.get_family(recurse):
             shading = mob.uniforms["shading"]
             for i, value in enumerate([reflectiveness, gloss, shadow]):

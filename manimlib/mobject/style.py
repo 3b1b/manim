@@ -54,9 +54,12 @@ class ShaderStyle(StyleModifier):
 
     Fragment snippets can read ``color``, ``point``, ``normal``, ``frame.time``,
     and ``mob.style_params`` and should write the resulting ``vec4f`` to ``color``.
-    Vertex snippets can mutate ``point`` and ``normal`` before projection, and can
-    read ``frame.time`` and ``mob.style_params``. Vertex styles work on vector
-    fills/strokes and 3D surfaces; surface mobjects only have a fill target.
+    Vertex snippets can mutate ``point`` and ``normal`` and can read ``frame.time``
+    and ``mob.style_params``. On regular grid surfaces, the snippet is evaluated
+    for neighboring samples too, so lighting normals follow point deformations;
+    the resulting grid normal is used for lighting. Imported triangle meshes keep
+    their triangle normals. Vertex styles work on vector fills/strokes and 3D
+    surfaces; surface mobjects only have a fill target.
     ``params`` is a four-float vector exposed as ``mob.style_params``.
     """
 

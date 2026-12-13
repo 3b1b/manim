@@ -15,6 +15,7 @@ from manimlib.constants import FRAME_WIDTH
 from manimlib.mobject.mobject import Mobject
 from manimlib.mobject.mobject import Point
 from manimlib.renderer.gpu import Gpu
+from manimlib.renderer.lighting import Light
 from manimlib.renderer.pipeline import COLOR_FORMAT
 from manimlib.renderer.pipeline import DEPTH_STENCIL_FORMAT
 from manimlib.renderer.postprocess import Bloom, PostProcessingEffect
@@ -129,6 +130,12 @@ class Camera(object):
         self.default_pixel_shape = resolution  # Rename?
         self.fps = fps
         self.light_source_position = light_source_position
+        self.key_light = Light(light_source_position, intensity=1.0)
+        self.fill_light = Light([10, 4, 5], intensity=0.18)
+        self.rim_light = Light([0, -10, 5], intensity=0.28)
+        self.ambient_color = np.ones(3, dtype=float)
+        self.ambient_intensity = 0.12
+        self._use_legacy_key_position = True
         self.animation_time = 0.0
         self.samples = samples
         self.bundle_draws = bundle_draws
@@ -194,6 +201,18 @@ class Camera(object):
             self.frame.data.version,
             self.frame.uniforms.version,
         )
+
+    def get_preview_view_offset(self) -> np.ndarray:
+        """Return a copy of the live camera-navigation transform."""
+        return self._preview_view_offset.copy()
+
+    def set_preview_view_offset(self, offset: np.ndarray) -> None:
+        """Restore a live camera-navigation transform, without changing timeline state."""
+        matrix = np.asarray(offset, dtype=float)
+        if matrix.shape != (4, 4) or not np.all(np.isfinite(matrix)):
+            raise ValueError("Preview view offset must be a finite 4x4 matrix")
+        self._preview_view_offset = matrix.copy()
+        self._preview_frame_source_version = None
 
     def reset_preview_view(self) -> None:
         """Clear live-view navigation without changing the animated camera state."""
@@ -331,6 +350,46 @@ class Camera(object):
 
     def init_light_source(self) -> None:
         self.light_source = Point(self.light_source_position)
+
+    def set_lighting(
+        self,
+        *,
+        ambient_intensity: float | None = None,
+        ambient_color=None,
+        key: Light | None = None,
+        fill: Light | None = None,
+        rim: Light | None = None,
+    ) -> Camera:
+        """Set scene-wide ambient, key, fill, and rim lighting.
+
+        Pass a :class:`Light` for any light to replace it. A light with zero
+        intensity is disabled. Omitting an argument leaves that setting alone.
+        ``ambient_intensity`` is between 0 and 1. The original
+        ``light_source_position`` remains the default key light.
+        """
+        from manimlib.utils.color import color_to_rgb
+
+        if ambient_intensity is not None:
+            value = float(ambient_intensity)
+            if not np.isfinite(value) or not 0 <= value <= 1:
+                raise ValueError("Ambient intensity must be between 0 and 1")
+            self.ambient_intensity = value
+        if ambient_color is not None:
+            if isinstance(ambient_color, (tuple, list, np.ndarray)):
+                color = np.asarray(ambient_color, dtype=float).reshape(3)
+            else:
+                color = np.asarray(color_to_rgb(ambient_color), dtype=float)
+            if not np.all(np.isfinite(color)) or np.any(color < 0):
+                raise ValueError("Ambient color must contain finite, non-negative RGB values")
+            self.ambient_color = color.copy()
+        for name, value in (("key", key), ("fill", fill), ("rim", rim)):
+            if value is not None:
+                if not isinstance(value, Light):
+                    raise TypeError(f"{name} must be a Light instance")
+                setattr(self, f"{name}_light", value)
+                if name == "key":
+                    self._use_legacy_key_position = False
+        return self
 
     def get_attachments(self) -> dict:
         """
@@ -494,6 +553,11 @@ class Camera(object):
         written into the block they all share, see Gpu.
         """
         frame = self.get_preview_frame()
+        key_position = (
+            self.light_source.get_location()
+            if self._use_legacy_key_position
+            else self.key_light.position
+        )
         self.gpu.frame_uniforms.update(
             view=frame.get_view_matrix().T.flatten(),
             frame_scale=frame.get_scale(),
@@ -504,9 +568,18 @@ class Camera(object):
             ),
             pixel_size=self.get_pixel_size(),
             camera_position=frame.get_implied_camera_location(),
-            light_position=self.light_source.get_location(),
+            light_position=key_position,
             fovy=frame.get_field_of_view(),
             time=self.animation_time,
+            ambient_color=self.ambient_color,
+            ambient_intensity=self.ambient_intensity,
+            key_color=(*self.key_light.color, self.key_light.intensity),
+            fill_position=self.fill_light.position,
+            fill_intensity=self.fill_light.intensity,
+            fill_color=(*self.fill_light.color, self.fill_light.intensity),
+            rim_position=self.rim_light.position,
+            rim_intensity=self.rim_light.intensity,
+            rim_color=(*self.rim_light.color, self.rim_light.intensity),
         )
 
 
