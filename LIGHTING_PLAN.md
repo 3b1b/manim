@@ -4,12 +4,13 @@
 
 The first implementation pass is in place:
 
-- Grid-surface vertex styles are now evaluated on neighboring samples when calculating normals, so lighting follows deformed regular surfaces. Imported triangle meshes retain their face-normal path.
+- Unstyled grid surfaces use the fast source-normal path. When a vertex `ShaderStyle` is applied, neighboring styled samples are used for deformation-aware lighting normals. Closed parameter edges share an averaged normal at duplicate boundary rows, keeping displaced geometry joined without wrapping mesh indices.
+- Styled normals at the edges of the grid ask about the edge itself: grid coordinates are clamped before a normal is read, so a neighbor sampled past an edge or pole lands on a real point. Whether a row or column of the grid has collapsed, as at a sphere's pole, is asked of the grid rather than of the styled samples, since a style spreads a pole's coincident samples slightly apart, leaving a step which is not quite nothing but has no direction. Without these, the seam and the poles of a styled surface lit unevenly.
 - The shared lighting shader now has a soft ambient lift, configurable key/fill/rim point lights, a narrower specular highlight, and a view-angle rim accent.
 - `Camera.set_lighting(...)` and the public `Light` class expose the controls. `light_source_position` remains the default key light, and the existing three-value `shading` setting remains supported.
 - `VertexShaderStyleExample` demonstrates a colored fill light and a rim light.
 
-Visual tuning and GPU shader validation on the supported backends remain part of follow-up review.
+GPU shader validation on supported backends remains part of follow-up review.
 
 ## Goal
 

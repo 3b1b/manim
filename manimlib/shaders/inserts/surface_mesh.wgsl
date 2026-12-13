@@ -17,6 +17,7 @@ const SQUARE_CORNERS = array<vec2i, 6>(
 const VERTS_PER_SQUARE: u32 = 6u;
 // Under this, a step from one point of the grid to the next counts as no step at all
 const DEGENERATE_STEP: f32 = 1e-8;
+const HAS_SURFACE_VERTEX_STYLE: bool = false;
 
 // A point of the surface, which way it faces there, and the record everything else about it
 // is read from. Not drawn at all for a vertex past the last row or column of squares.
@@ -27,9 +28,18 @@ struct SurfaceVertex {
     index: u32,
 }
 
+/*
+The point an rc names, with a step off the grid landing back on the edge of it. Every read of
+the grid goes through this, so that asking about a neighbor which does not exist, as the steps
+below do at the edge of the grid, answers about the edge instead of a nonsense sample.
+*/
+fn clamp_to_grid(rc_in: vec2i) -> vec2i {
+    return clamp(rc_in, vec2i(0), vec2i(mob.resolution) - vec2i(1));
+}
+
 fn grid_index(rc_in: vec2i) -> u32 {
     let shape = vec2i(mob.resolution);
-    let rc = clamp(rc_in, vec2i(0), shape - vec2i(1));
+    let rc = clamp_to_grid(rc_in);
     return u32(rc.x * shape.y + rc.y);
 }
 
@@ -50,7 +60,7 @@ way from there, crossed with one another. Stepping to both neighbors, rather tha
 keeps this from depending on which corner of which square a vertex is. Clamping at the edges
 of the grid leaves the step one sided there.
 */
-fn grid_normal_raw(rc: vec2i) -> vec3f {
+fn grid_normal_raw_local(rc: vec2i) -> vec3f {
     let row = vec2i(1, 0);
     let col = vec2i(0, 1);
     var du = grid_point(rc + row) - grid_point(rc - row);
@@ -76,34 +86,93 @@ fn grid_normal_raw(rc: vec2i) -> vec3f {
     return normalize(cross(du, dv));
 }
 
-fn styled_grid_point(rc: vec2i) -> vec3f {
+fn grid_normal_raw(rc_in: vec2i) -> vec3f {
+    let shape = vec2i(mob.resolution);
+    // Clamped, since a styled point asks about the neighbors of a point on the edge of the
+    // grid, which has no neighbors of its own. Left unclamped, the steps collapse onto one
+    // row and the cross product below is of nothing with nothing, which has no direction.
+    let rc = clamp_to_grid(rc_in);
+    if (mob.closed_axes.x > 0.5 && (rc.x == 0 || rc.x == shape.x - 1)) {
+        let first = grid_normal_raw_local(vec2i(0, rc.y));
+        let last = grid_normal_raw_local(vec2i(shape.x - 1, rc.y));
+        let seam_normal = first + last;
+        if (length(seam_normal) > DEGENERATE_STEP) {
+            return normalize(seam_normal);
+        }
+        return first;
+    }
+    if (mob.closed_axes.y > 0.5 && (rc.y == 0 || rc.y == shape.y - 1)) {
+        let first = grid_normal_raw_local(vec2i(rc.x, 0));
+        let last = grid_normal_raw_local(vec2i(rc.x, shape.y - 1));
+        let seam_normal = first + last;
+        if (length(seam_normal) > DEGENERATE_STEP) {
+            return normalize(seam_normal);
+        }
+        return first;
+    }
+    return grid_normal_raw_local(rc);
+}
+
+fn styled_grid_point(rc_in: vec2i) -> vec3f {
+    let rc = clamp_to_grid(rc_in);
     let normal = grid_normal_raw(rc);
     return apply_surface_vertex_style(grid_point(rc), normal);
 }
 
 /*
-Normals used for lighting follow the same styled points that are sent to the rasterizer.
-Using the original normal to evaluate the style avoids recursive normal calculations while
-still accounting for displacements in the neighboring grid samples.
+Whether a step is one to measure a surface by, which the step of the grid decides. A row or
+column of the grid may be a single point, as at the pole of a sphere, and a style then moves
+those coincident samples a little apart, each along a normal of its own. What is left between
+them is no longer quite nothing, so it passes for a step, but it is a step across nothing and
+no direction to cross a surface by. The grid is asked how the surface runs, and a style's step
+has only to be a step at all.
 */
-fn grid_normal_styled(rc: vec2i) -> vec3f {
+fn step_is_flat(step: vec3f, grid_step: vec3f) -> bool {
+    return length(grid_step) < DEGENERATE_STEP || length(step) < DEGENERATE_STEP;
+}
+
+fn grid_normal_styled_local(rc: vec2i) -> vec3f {
     let row = vec2i(1, 0);
     let col = vec2i(0, 1);
     var du = styled_grid_point(rc + row) - styled_grid_point(rc - row);
     var dv = styled_grid_point(rc + col) - styled_grid_point(rc - col);
-    if (length(du) < DEGENERATE_STEP) {
+    if (step_is_flat(du, grid_point(rc + row) - grid_point(rc - row))) {
         du = styled_grid_point(rc + row + col) - styled_grid_point(rc - row + col);
     }
-    if (length(du) < DEGENERATE_STEP) {
+    if (step_is_flat(du, grid_point(rc + row + col) - grid_point(rc - row + col))) {
         du = styled_grid_point(rc + row - col) - styled_grid_point(rc - row - col);
     }
-    if (length(dv) < DEGENERATE_STEP) {
+    if (step_is_flat(dv, grid_point(rc + col) - grid_point(rc - col))) {
         dv = styled_grid_point(rc + col + row) - styled_grid_point(rc - col + row);
     }
-    if (length(dv) < DEGENERATE_STEP) {
+    if (step_is_flat(dv, grid_point(rc + col + row) - grid_point(rc - col + row))) {
         dv = styled_grid_point(rc + col - row) - styled_grid_point(rc - col - row);
     }
     return normalize(cross(du, dv));
+}
+
+fn grid_normal_styled(rc_in: vec2i) -> vec3f {
+    let shape = vec2i(mob.resolution);
+    let rc = clamp_to_grid(rc_in);
+    if (mob.closed_axes.x > 0.5 && (rc.x == 0 || rc.x == shape.x - 1)) {
+        let first = grid_normal_styled_local(vec2i(0, rc.y));
+        let last = grid_normal_styled_local(vec2i(shape.x - 1, rc.y));
+        let seam_normal = first + last;
+        if (length(seam_normal) > DEGENERATE_STEP) {
+            return normalize(seam_normal);
+        }
+        return first;
+    }
+    if (mob.closed_axes.y > 0.5 && (rc.y == 0 || rc.y == shape.y - 1)) {
+        let first = grid_normal_styled_local(vec2i(rc.x, 0));
+        let last = grid_normal_styled_local(vec2i(rc.x, shape.y - 1));
+        let seam_normal = first + last;
+        if (length(seam_normal) > DEGENERATE_STEP) {
+            return normalize(seam_normal);
+        }
+        return first;
+    }
+    return grid_normal_styled_local(rc);
 }
 
 /*
@@ -137,7 +206,12 @@ fn read_surface_vertex(vertex_index: u32) -> SurfaceVertex {
     rc += corners[vertex_index % VERTS_PER_SQUARE];
 
     out.index = grid_index(rc);
-    out.point = styled_grid_point(rc);
-    out.normal = grid_normal_styled(rc);
+    if (HAS_SURFACE_VERTEX_STYLE) {
+        out.point = styled_grid_point(rc);
+        out.normal = grid_normal_styled(rc);
+    } else {
+        out.point = grid_point(rc);
+        out.normal = grid_normal_raw(rc);
+    }
     return out;
 }

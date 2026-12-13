@@ -55,9 +55,9 @@ class ShaderStyle(StyleModifier):
     Fragment snippets can read ``color``, ``point``, ``normal``, ``frame.time``,
     and ``mob.style_params`` and should write the resulting ``vec4f`` to ``color``.
     Vertex snippets can mutate ``point`` and ``normal`` and can read ``frame.time``
-    and ``mob.style_params``. On regular grid surfaces, the snippet is evaluated
-    for neighboring samples too, so lighting normals follow point deformations;
-    the resulting grid normal is used for lighting. Imported triangle meshes keep
+    and ``mob.style_params``. Styled grid surfaces also evaluate the snippet at
+    neighboring samples so their lighting normals follow deformation. Unstyled
+    surfaces keep the faster source-normal path. Imported triangle meshes keep
     their triangle normals. Vertex styles work on vector fills/strokes and 3D
     surfaces; surface mobjects only have a fill target.
     ``params`` is a four-float vector exposed as ``mob.style_params``.
@@ -114,6 +114,11 @@ class ShaderStyle(StyleModifier):
             mobject.replace_shader_code(placeholder, self.wgsl_code, code_target=self.target)
         else:
             mobject.replace_shader_code(placeholder, self.wgsl_code)
+            if self.stage == "vertex":
+                mobject.replace_shader_code(
+                    "const HAS_SURFACE_VERTEX_STYLE: bool = false;",
+                    "const HAS_SURFACE_VERTEX_STYLE: bool = true;",
+                )
 
     def supports_member(self, member: Mobject) -> bool:
         if isinstance(member, VMobject):

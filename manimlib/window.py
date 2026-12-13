@@ -34,6 +34,7 @@ KEY_NAMES: dict[str, int] = {
     "ArrowDown": Keys.DOWN,
     "Home": Keys.HOME,
     "End": Keys.END,
+    "F5": Keys.F5,
     "Shift": Keys.SHIFT,
     "Control": Keys.CTRL,
     "Alt": Keys.ALT,

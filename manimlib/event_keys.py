@@ -35,6 +35,7 @@ class Keys:
     CMD = 0xE007
     HOME = 0xE008
     END = 0xE009
+    F5 = 0xE00A
 
 
 class Mods:

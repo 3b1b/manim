@@ -910,7 +910,6 @@ class VertexShaderStyleExample(ThreeDScene):
         sphere2 = Sphere(
             radius=2,
             color=RED,
-            shading=(0.3, 0.25, 0.2),
             resolution=(64, 48),
         ).shift(RIGHT*2.5)
         shader_style = ShaderStyle(

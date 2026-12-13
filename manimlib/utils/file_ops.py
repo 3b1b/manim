@@ -36,6 +36,11 @@ def find_file(
         folder = manimlib.utils.directories.get_downloads_dir()
         path = Path(folder, file_hash).with_suffix(suffix)
 
+        # Reuse an earlier download. Textured surfaces may refer to the same URL
+        # several times in one scene and again after each live-preview reload.
+        if path.is_file() and path.stat().st_size > 0:
+            return path
+
         # ensure that the target folder exists before downloading
         guarantee_existence(folder)
         urllib.request.urlretrieve(file_name, path)

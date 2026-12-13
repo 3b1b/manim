@@ -147,6 +147,7 @@ class Scene(object):
         self._watched_file_signature: tuple[int, int] | None = None
         self._pending_file_signature: tuple[int, int] | None = None
         self._pending_file_since: float | None = None
+        self._force_source_reload = False
         self._reload_state: dict | None = None
         self._end_scene_requested = False
         self.theme: Theme | None = None
@@ -333,22 +334,29 @@ class Scene(object):
             raise EndScene()
         if self._watched_file is None:
             return
+        force_reload = self._force_source_reload
+        self._force_source_reload = False
         signature = self._get_file_signature(self._watched_file)
-        if signature is None or signature == self._watched_file_signature:
+        if signature is None:
             self._pending_file_signature = None
             self._pending_file_since = None
             return
-        if signature != self._pending_file_signature:
-            # Editors may save by writing the file in several steps. Wait until the
-            # signature has settled before trying to reload it.
-            self._pending_file_signature = signature
-            self._pending_file_since = time.monotonic()
-            return
-        if (
-            self._pending_file_since is not None
-            and time.monotonic() - self._pending_file_since < 0.2
-        ):
-            return
+        if not force_reload:
+            if signature == self._watched_file_signature:
+                self._pending_file_signature = None
+                self._pending_file_since = None
+                return
+            if signature != self._pending_file_signature:
+                # Editors may save by writing the file in several steps. Wait until the
+                # signature has settled before trying to reload it.
+                self._pending_file_signature = signature
+                self._pending_file_since = time.monotonic()
+                return
+            if (
+                self._pending_file_since is not None
+                and time.monotonic() - self._pending_file_since < 0.2
+            ):
+                return
         self._watched_file_signature = signature
         self._pending_file_signature = None
         self._pending_file_since = None
@@ -1223,7 +1231,9 @@ class Scene(object):
         if propagate_event is not None and propagate_event is False:
             return
 
-        if char == manim_config.key_bindings.reset:
+        if symbol == Keys.F5 and not (modifiers & Mods.ANY):
+            self._force_source_reload = True
+        elif char == manim_config.key_bindings.reset:
             self.camera.reset_preview_view()
             self.play(self.camera.frame.animate.to_default_state())
         elif char == "z" and (modifiers & Mods.CTRL_OR_CMD):

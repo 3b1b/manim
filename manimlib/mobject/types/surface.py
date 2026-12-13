@@ -53,6 +53,7 @@ class Surface(Mobject):
     uniform_dtype: np.dtype = uniform_block_dtype(
         *COMMON_UNIFORMS,
         ("resolution", 2),
+        ("closed_axes", 2),
     )
     # What is_opaque last answered, which it works out afresh whenever the data has moved on
     opaque: bool = True
@@ -68,6 +69,8 @@ class Surface(Mobject):
         # each coordinate is one more than the the number of
         # rows/columns of approximating squares
         resolution: Tuple[int, int] = (101, 101),
+        # Parameter axes whose first and last samples describe the same edge
+        closed_axes: Tuple[bool, bool] | None = None,
         preferred_creation_axis: int = 1,
         # Only wanted by a surface which folds over itself, see set_sort_to_camera
         sort_to_camera: bool = False,
@@ -78,6 +81,14 @@ class Surface(Mobject):
         # Handed to the uniforms below, which is where it lives from then on, see
         # get_resolution
         self.initial_resolution = resolution
+        if closed_axes is None:
+            closed_axes = tuple(
+                np.isclose(abs(parameter_range[1] - parameter_range[0]), 2 * np.pi)
+                for parameter_range in (u_range, v_range)
+            )
+        if len(closed_axes) != 2:
+            raise ValueError("closed_axes must contain two boolean values")
+        self.closed_axes = tuple(bool(value) for value in closed_axes)
         self.preferred_creation_axis = preferred_creation_axis
         self.sort_to_camera = sort_to_camera
         # Which version of the data the answer below was worked out from, none having been,
@@ -94,6 +105,7 @@ class Surface(Mobject):
     def init_uniforms(self):
         super().init_uniforms()
         self.uniforms["resolution"] = self.initial_resolution
+        self.uniforms["closed_axes"] = self.closed_axes
 
     def get_resolution(self) -> Tuple[int, int]:
         """
@@ -394,6 +406,7 @@ class TexturedSurface(Surface):
     uniform_dtype: np.dtype = uniform_block_dtype(
         *COMMON_UNIFORMS,
         ("resolution", 2),
+        ("closed_axes", 2),
         ("num_textures", 1),
     )
 
@@ -423,6 +436,7 @@ class TexturedSurface(Surface):
         self.u_range: Tuple[float, float] = uv_surface.u_range
         self.v_range: Tuple[float, float] = uv_surface.v_range
         self.initial_resolution: Tuple[int, int] = uv_surface.get_resolution()
+        self.closed_axes = uv_surface.closed_axes
         super().__init__(
             textures=textures,
             shading=tuple(uv_surface.shading),
@@ -457,6 +471,7 @@ class TexturedSurface(Surface):
 
     def init_uniforms(self):
         super().init_uniforms()
+        self.uniforms["closed_axes"] = self.closed_axes
         self.uniforms["num_textures"] = self.num_textures
 
     def min_opacity(self) -> float:
