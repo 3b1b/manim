@@ -834,7 +834,7 @@ class PosterizeExample(Scene):
 
 
 class FireShader(ShaderStyle):
-    """A small animated water fill shader for examples and quick scenes."""
+    """A small animated water fill shader for the shader example."""
 
     def __init__(
         self,
@@ -864,9 +864,7 @@ class FireShader(ShaderStyle):
         )
 
 
-class WaterShaderExample(Scene):
-    """A per-pixel animated water fill driven by scene time."""
-
+class FragmentShaderStyleExample(Scene):
     def construct(self):
         self.add(SpaceSkybox(nebula_strength=0.0))
         shader = WaterShader(frequency=4.2, speed=1.3, foam=0.16)
@@ -892,3 +890,39 @@ class WaterShaderExample(Scene):
         self.wait(1)
         self.play(self.frame.animate.rotate(PI/4, RIGHT))
         self.wait(10)
+
+
+class VertexShaderStyleExample(ThreeDScene):
+    """Animate a surface by displacing its vertices in a style shader."""
+    def construct(self):
+        self.add(SpaceSkybox())
+        self.add_bloom()
+        sphere = Sphere(
+            radius=2,
+            color=BLUE,
+            shading=(0.3, 0.25, 0.2),
+            resolution=(64, 48),
+        ).shift(LEFT*2.5)
+        sphere2 = Sphere(
+            radius=2,
+            color=RED,
+            shading=(0.3, 0.25, 0.2),
+            resolution=(64, 48),
+        ).shift(RIGHT*2.5)
+        shader_style = ShaderStyle(
+            "point += normal * (0.22 * sin(point.x * 4.0 + frame.time * 2.0));",
+            stage="vertex",
+            target="fill",
+        )
+        shader_style.apply(sphere)
+        shader_style.apply(sphere2)
+        fire_shader = WaterShader()
+        fire_shader.apply(sphere2)
+
+        self.add(Text("Vertex only").next_to(sphere, DOWN))
+        self.add(Text("Vertex+Fragment").next_to(sphere2, DOWN))
+
+        self.add(sphere)
+        self.add(sphere2)
+        self.frame.add_ambient_rotation(0.2)
+        self.wait(8)

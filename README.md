@@ -8,7 +8,7 @@ Features over Manim:
 - Audio synced to timeline for easy voiceover synchronization `self.add_sound("sound.wav")`
 - Skybox object (for cool visuals like a space skybox) `self.add(Skybox("skybox.png"))`
 - Procedural Skybox object for custom shaders `self.add(SpaceSkybox() # example procedural space skybox`
-- Shaders for objects
+- Quickly make shaders for objects (fragment and vertex!)
 - Post processing effects
 - Bloom (looks nice) `self.add_bloom(intensity=3.0, threshold=0.52, radius=5.0)`
 - Zones

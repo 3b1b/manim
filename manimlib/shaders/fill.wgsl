@@ -87,10 +87,12 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
     }
 
     var uv = SIMPLE_QUADRATIC;
+    var normal = mob.unit_normal;
+    ///// INSERT FILL VERTEX POSITION HERE /////
     out.uv_coords = uv[corner_index];
     out.point = point;
-    out.normal = mob.unit_normal;
-    out.color = finalize_color(fill_color_at(point), point, mob.unit_normal);
+    out.normal = normal;
+    out.color = finalize_color(fill_color_at(point), point, normal);
     let projection = project_point(point);
     out.position = projection.position;
     out.clip_distances = projection.clip_distances;

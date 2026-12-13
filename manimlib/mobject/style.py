@@ -50,14 +50,14 @@ class StyleModifier(ABC):
 
 
 class ShaderStyle(StyleModifier):
-    """Replace a vector fill/stroke or 3D surface fill's fragment color with WGSL code.
+    """Insert WGSL into the fill/stroke vertex or fragment shader.
 
-    The snippet runs per pixel and can read ``color``, world-space ``point``,
-    ``normal``, ``frame.time``, and ``mob.style_params``. It must assign the
-    resulting ``vec4f`` back to ``color``. Filled 3D surfaces support ``target="fill"``;
-    they expose their interpolated world-space point and normal to the snippet.
-    ``params`` is four floats available
-    to the shader as ``mob.style_params``.
+    Fragment snippets can read ``color``, ``point``, ``normal``, ``frame.time``,
+    and ``mob.style_params`` and should write the resulting ``vec4f`` to ``color``.
+    Vertex snippets can mutate ``point`` and ``normal`` before projection, and can
+    read ``frame.time`` and ``mob.style_params``. Vertex styles work on vector
+    fills/strokes and 3D surfaces; surface mobjects only have a fill target.
+    ``params`` is a four-float vector exposed as ``mob.style_params``.
     """
 
     def __init__(
@@ -65,14 +65,18 @@ class ShaderStyle(StyleModifier):
         wgsl_code: str,
         target: str = "fill",
         params=(0.0, 0.0, 0.0, 0.0),
+        stage: str = "fragment",
     ):
         if target not in ("fill", "stroke"):
             raise ValueError("ShaderStyle target must be 'fill' or 'stroke'")
+        if stage not in ("vertex", "fragment"):
+            raise ValueError("ShaderStyle stage must be 'vertex' or 'fragment'")
         values = np.asarray(params, dtype=float)
         if values.shape != (4,):
             raise ValueError("ShaderStyle params must contain exactly four values")
         self.wgsl_code = wgsl_code.strip()
         self.target = target
+        self.stage = stage
         self.params = tuple(float(value) for value in values)
 
     def apply_to_vmobject(self, mobject: VMobject) -> None:
@@ -81,16 +85,27 @@ class ShaderStyle(StyleModifier):
                 return
             if self.target == "stroke" and not mobject.has_stroke():
                 return
-            placeholder = (
-                "///// INSERT FILL FRAGMENT COLOR HERE /////"
-                if self.target == "fill"
-                else "///// INSERT STROKE FRAGMENT COLOR HERE /////"
-            )
+            if self.stage == "fragment":
+                placeholder = (
+                    "///// INSERT FILL FRAGMENT COLOR HERE /////"
+                    if self.target == "fill"
+                    else "///// INSERT STROKE FRAGMENT COLOR HERE /////"
+                )
+            else:
+                placeholder = (
+                    "///// INSERT FILL VERTEX POSITION HERE /////"
+                    if self.target == "fill"
+                    else "///// INSERT STROKE VERTEX POSITION HERE /////"
+                )
         else:
             # Surface mobjects have a fill shader but no vector stroke shader.
-            if self.target != "fill":
+            if self.target != "fill" or self.stage == "fragment" and not mobject.has_points():
                 return
-            placeholder = "///// INSERT FILL FRAGMENT COLOR HERE /////"
+            placeholder = (
+                "///// INSERT FILL FRAGMENT COLOR HERE /////"
+                if self.stage == "fragment"
+                else "///// INSERT FILL VERTEX POSITION HERE /////"
+            )
         mobject.set_uniform(recurse=False, style_params=self.params)
         if isinstance(mobject, VMobject):
             mobject.replace_shader_code(placeholder, self.wgsl_code, code_target=self.target)
@@ -99,7 +114,9 @@ class ShaderStyle(StyleModifier):
 
     def supports_member(self, member: Mobject) -> bool:
         if isinstance(member, VMobject):
-            return member.has_points()
+            if self.target == "fill":
+                return member.has_points() and member.has_fill()
+            return member.has_points() and member.has_stroke()
         return (
             self.target == "fill"
             and member.shader_file in ("surface.wgsl", "textured_surface.wgsl")

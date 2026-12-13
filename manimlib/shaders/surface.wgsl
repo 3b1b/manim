@@ -26,13 +26,16 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
         out.position = vec4f(0.0, 0.0, 0.0, 1.0);
         return out;
     }
-    let projection = project_point(vertex.point);
+    var point = vertex.point;
+    var normal = vertex.normal;
+    ///// INSERT FILL VERTEX POSITION HERE /////
+    let projection = project_point(point);
     out.position = projection.position;
     out.clip_distances = projection.clip_distances;
-    out.point = vertex.point;
-    out.normal = vertex.normal;
+    out.point = point;
+    out.normal = normal;
     out.color = finalize_color(
-        read_vec4(vertex.index, DATA_OFFSET_rgba), vertex.point, vertex.normal,
+        read_vec4(vertex.index, DATA_OFFSET_rgba), point, normal,
     );
     return out;
 }

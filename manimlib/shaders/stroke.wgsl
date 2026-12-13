@@ -289,6 +289,9 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
     if (draw_flat) {
         facing_normal = mob.unit_normal;
     }
+    var normal = facing_normal;
+    ///// INSERT STROKE VERTEX POSITION HERE /////
+    facing_normal = normal;
 
     // The fill's color varies linearly, so reading it off at this very point comes to the
     // same thing as interpolating between its ends, for a couple fewer operations

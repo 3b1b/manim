@@ -200,13 +200,12 @@ ColoredPencilStyle(
 ).apply(shape)
 ```
 
-### Fill and stroke shader styles
+### Fill, stroke, and vertex shader styles
 
-`ShaderStyle` inserts WGSL into a vector fill or stroke fragment shader. Fill
-shaders also work on 3D `Surface` objects such as `Sphere`, and on textured
-surfaces. The snippet can read `color`, world-space `point`, `normal`,
-`frame.time`, and the four values in `mob.style_params`; it assigns the output
-back to `color`:
+`ShaderStyle` inserts WGSL into either the `fragment` or `vertex` stage. Fragment
+styles target vector fills/strokes and 3D surface fills. They can read `color`,
+world-space `point`, `normal`, `frame.time`, and the four values in
+`mob.style_params`, then write the resulting `vec4f` to `color`:
 
 ```python
 water = Rectangle(width=10, height=5, fill_opacity=1)
@@ -219,6 +218,26 @@ WaterShader().apply(sphere)
 `WaterShaderExample` in `example_scenes.py` shows an animated water fill. To
 write a custom `ShaderStyle`, pass a WGSL snippet and optionally select
 `target="fill"` or `target="stroke"` and four numeric `params`.
+
+Vertex styles run before projection and can mutate `point` and `normal`. This
+lets a style displace geometry over time. Vertex styles work on vector fills,
+vector strokes, and 3D surfaces (surface objects have only the fill target):
+
+```python
+waves = ShaderStyle(
+    "point += normal * (0.22 * sin(point.x * 4.0 + frame.time * 2.0));",
+    target="fill",
+    stage="vertex",
+)
+waves.apply(Sphere(radius=2))
+```
+
+`VertexShaderStyleExample` in `example_scenes.py` shows the animated surface
+displacement:
+
+```powershell
+uv run --no-project --python .venv\Scripts\python.exe -m manimlib example_scenes.py VertexShaderStyleExample
+```
 
 Run the water example with:
 
