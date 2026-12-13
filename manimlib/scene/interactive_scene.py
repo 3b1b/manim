@@ -3,7 +3,6 @@ from __future__ import annotations
 import itertools as it
 import numpy as np
 import pyperclip
-from IPython.core.getipython import get_ipython
 
 from manimlib.animation.fading import FadeIn
 from manimlib.config import manim_config
@@ -363,6 +362,9 @@ class InteractiveScene(Scene):
     # Functions for keyboard actions
 
     def copy_selection(self):
+        # Imported here rather than with the module, IPython being wanted only inside a shell
+        from IPython.core.getipython import get_ipython
+
         names = []
         shell = get_ipython()
         for mob in self.selection:

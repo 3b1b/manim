@@ -13,9 +13,6 @@ from manimlib.utils.cache import clear_cache
 from manimlib.window import Window
 
 
-from IPython.terminal.embed import KillEmbedded
-
-
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from argparse import Namespace
@@ -54,6 +51,19 @@ def wait_for_source_change(window, file_name: str | None) -> bool:
     return False
 
 
+def is_embed_reload(err: BaseException) -> bool:
+    """
+    Whether this is the way an embedded IPython session asks for the scene to be loaded
+    again. IPython is imported here rather than with the module, so that starting a preview
+    does not load it.
+    """
+    try:
+        from IPython.terminal.embed import KillEmbedded
+    except ImportError:
+        return False
+    return isinstance(err, KillEmbedded)
+
+
 def run_scenes():
     """
     Runs the scenes in a loop and detects when a scene reload is requested.
@@ -85,13 +95,13 @@ def run_scenes():
             if run_config.is_reload:
                 continue
             return
-        except KillEmbedded:
-            # Requested via the `exit_raise` IPython runline magic
-            # by means of the reload_scene() command
-            continue
         except KeyboardInterrupt:
             break
-        except Exception:
+        except Exception as err:
+            # Requested via the `exit_raise` IPython runline magic
+            # by means of the reload_scene() command
+            if is_embed_reload(err):
+                continue
             if not run_config.show_in_window:
                 raise
             traceback.print_exc()

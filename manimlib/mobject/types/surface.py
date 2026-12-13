@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import numpy as np
-import trimesh
-import pywavefront
 import logging
 from pathlib import Path
 
@@ -28,6 +26,7 @@ from manimlib.renderer.uniform_block import uniform_block_dtype
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    import trimesh
     from typing import Callable, Iterable, Sequence, Tuple
 
 
@@ -550,6 +549,10 @@ class TexturedGeometry(TexturedSurface):
 
 class ThreeDModel(Group):
     def __init__(self, obj_file: str, height=3):
+        # Imported here rather than with the module, trimesh taking most of a second to load
+        # and only models read from a file needing it
+        import trimesh
+
         super().__init__()
         obj_file = get_full_three_d_model_path(obj_file)
 
@@ -582,6 +585,8 @@ class ThreeDModel(Group):
         """
 
         # Suppress pywavefront warnings if desired
+        import pywavefront
+
         if suppress_warnings:
             logging.getLogger('pywavefront').setLevel(logging.ERROR)
 

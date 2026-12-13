@@ -32,8 +32,6 @@ from manimlib.mobject.svg.text_mobject import Text
 from manimlib.mobject.style import Theme
 from manimlib.mobject.types.vectorized_mobject import VGroup
 from manimlib.mobject.types.vectorized_mobject import VMobject
-from manimlib.scene.scene_embed import InteractiveSceneEmbed
-from manimlib.scene.scene_embed import CheckpointManager
 from manimlib.scene.scene_file_writer import SceneFileWriter
 from manimlib.scene.timeline import SceneTimeline
 from manimlib.scene.zone import Zone, _normalize_direction
@@ -282,6 +280,10 @@ class Scene(object):
         self.show_animation_progress = show_animation_progress
         self.stop_skipping()
         self.update_frame(force_draw=True)
+
+        # Imported here rather than with the module, since the shell it brings with it is only
+        # wanted by a scene which is embedded
+        from manimlib.scene.scene_embed import InteractiveSceneEmbed
 
         InteractiveSceneEmbed(self).launch()
 
