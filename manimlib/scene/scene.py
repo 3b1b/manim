@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections import OrderedDict
+from collections import OrderedDict, deque
 import os
 import platform
 import random
@@ -15,7 +15,7 @@ from tqdm.auto import tqdm as ProgressDisplay
 from manimlib.animation.animation import prepare_animation
 from manimlib.camera.camera import Camera
 from manimlib.camera.camera_frame import CameraFrame
-from manimlib.constants import ORIGIN, OUT, RIGHT
+from manimlib.constants import ORIGIN, OUT, RIGHT, UL, BLACK, WHITE
 from manimlib.config import manim_config
 from manimlib.event_handler import EVENT_DISPATCHER
 from manimlib.event_handler.event_type import EventType
@@ -26,6 +26,9 @@ from manimlib.mobject.mobject import _AnimationBuilder
 from manimlib.mobject.mobject import Group
 from manimlib.mobject.mobject import Mobject
 from manimlib.mobject.mobject import Point
+from manimlib.mobject.numbers import Integer
+from manimlib.mobject.shape_matchers import BackgroundRectangle
+from manimlib.mobject.svg.text_mobject import Text
 from manimlib.mobject.style import Theme
 from manimlib.mobject.types.vectorized_mobject import VGroup
 from manimlib.mobject.types.vectorized_mobject import VMobject
@@ -110,8 +113,8 @@ class Scene(object):
         self.window = window
         if self.window:
             self.window.init_for_scene(self)
-            # Make sure the camera and the window sync
-            self.camera_config["fps"] = 30
+            # Keep live scene timing aligned with the preview's 60 FPS target.
+            self.camera_config["fps"] = 60
 
         # Core state of the scene
         self.camera: Camera = Camera(
@@ -147,6 +150,11 @@ class Scene(object):
         self._reload_state: dict | None = None
         self._end_scene_requested = False
         self.theme: Theme | None = None
+        self._preview_fps_overlay: VGroup | None = None
+        self._preview_fps_value: Integer | None = None
+        self._preview_fps_timestamps: deque[float] = deque(maxlen=60)
+        self._preview_fps_last_frame_time: float | None = None
+        self._preview_fps_last_update = 0.0
 
         if self.start_at_animation_number is not None:
             self.skip_animations = True
@@ -393,8 +401,12 @@ class Scene(object):
             return
 
         mobjects = self.mobjects
-        if self.window and self.timeline.should_show_overlay():
-            mobjects = [*self.mobjects, *self.timeline.get_overlay_mobjects()]
+        if self.window:
+            mobjects = list(self.mobjects)
+            if self.timeline.should_show_overlay():
+                mobjects.extend(self.timeline.get_overlay_mobjects())
+            self._update_preview_fps()
+            mobjects.append(self._get_preview_fps_overlay())
         self.camera.animation_time = self.time
         self.camera.capture(*mobjects)
 
@@ -402,6 +414,42 @@ class Scene(object):
             vt = self.time - self.virtual_animation_start_time
             rt = time.time() - self.real_animation_start_time
             time.sleep(max(vt - rt, 0))
+
+    def _get_preview_fps_overlay(self) -> VGroup:
+        """Build the HUD once; it is passed only to live-window captures."""
+        if self._preview_fps_overlay is None:
+            label = Text("FPS", font_size=15, color=WHITE)
+            self._preview_fps_value = Integer(
+                0,
+                color=WHITE,
+                font_size=15,
+                group_with_commas=False,
+            )
+            content = VGroup(label, self._preview_fps_value).arrange(RIGHT, buff=0.1)
+            self._preview_fps_overlay = content
+            self._preview_fps_overlay.to_corner(UL, buff=0.18)
+            self._preview_fps_overlay.fix_in_frame()
+            self._preview_fps_overlay.set_z_index(10000)
+        return self._preview_fps_overlay
+
+    def _update_preview_fps(self) -> None:
+        """Update a rolling preview frame rate twice per second."""
+        now = time.perf_counter()
+        if self._preview_fps_last_frame_time is not None:
+            self._preview_fps_timestamps.append(now)
+        self._preview_fps_last_frame_time = now
+
+        if self._preview_fps_last_update == 0.0:
+            self._preview_fps_last_update = now
+            return
+        if now - self._preview_fps_last_update < 0.5:
+            return
+        if len(self._preview_fps_timestamps) >= 2:
+            elapsed = self._preview_fps_timestamps[-1] - self._preview_fps_timestamps[0]
+            if elapsed > 0 and self._preview_fps_value is not None:
+                fps = (len(self._preview_fps_timestamps) - 1) / elapsed
+                self._preview_fps_value.set_value(round(fps))
+        self._preview_fps_last_update = now
 
     def emit_frame(self) -> None:
         if not self.skip_animations:

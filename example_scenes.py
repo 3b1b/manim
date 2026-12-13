@@ -926,3 +926,8 @@ class VertexShaderStyleExample(ThreeDScene):
         self.add(sphere2)
         self.frame.add_ambient_rotation(0.2)
         self.wait(8)
+
+class Blank(ThreeDScene):
+    """Blank scene"""
+    def construct(self):
+        self.embed()
