@@ -138,7 +138,7 @@ class InteractiveScene(Scene):
 
     def update_selection_rectangle(self, rect: Rectangle):
         p1 = rect.fixed_corner
-        p2 = self.frame.to_fixed_frame_point(self.mouse_point.get_center())
+        p2 = self.camera.get_preview_frame().to_fixed_frame_point(self.mouse_point.get_center())
         rect.set_points_as_corners([
             p1, np.array([p2[0], p1[1], 0]),
             p2, np.array([p1[0], p2[1], 0]),
@@ -410,7 +410,7 @@ class InteractiveScene(Scene):
     def enable_selection(self):
         self.is_selecting = True
         self.add(self.selection_rectangle)
-        self.selection_rectangle.fixed_corner = self.frame.to_fixed_frame_point(
+        self.selection_rectangle.fixed_corner = self.camera.get_preview_frame().to_fixed_frame_point(
             self.mouse_point.get_center()
         )
 
@@ -423,8 +423,9 @@ class InteractiveScene(Scene):
             buff = 1e-2
             for mob in reversed(self.get_selection_search_set()):
                 mob_bb = mob.get_bounding_box()
-                ff_min = self.frame.to_fixed_frame_point(mob_bb[0])
-                ff_max = self.frame.to_fixed_frame_point(mob_bb[2])
+                preview_frame = self.camera.get_preview_frame()
+                ff_min = preview_frame.to_fixed_frame_point(mob_bb[0])
+                ff_max = preview_frame.to_fixed_frame_point(mob_bb[2])
                 is_in_selection = not any((
                     (ff_max < rect_bb[0] - buff).any(),
                     (ff_min > rect_bb[2] + buff).any(),
@@ -616,7 +617,7 @@ class InteractiveScene(Scene):
 
     def on_mouse_motion(self, point: Vect3, d_point: Vect3) -> None:
         super().on_mouse_motion(point, d_point)
-        self.crosshair.move_to(self.frame.to_fixed_frame_point(point))
+        self.crosshair.move_to(self.camera.get_preview_frame().to_fixed_frame_point(point))
         if self.is_grabbing:
             self.handle_grabbing(point)
         elif self.window.is_key_pressed(ord(RESIZE_KEY)):
@@ -632,7 +633,7 @@ class InteractiveScene(Scene):
         modifiers: int
     ) -> None:
         super().on_mouse_drag(point, d_point, buttons, modifiers)
-        self.crosshair.move_to(self.frame.to_fixed_frame_point(point))
+        self.crosshair.move_to(self.camera.get_preview_frame().to_fixed_frame_point(point))
 
     def on_mouse_release(self, point: Vect3, button: int, mods: int) -> None:
         captured_by_timeline = self.timeline.capturing_pointer

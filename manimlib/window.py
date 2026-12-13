@@ -314,7 +314,7 @@ class Window(object):
 
         pixel_shape = np.array(self.canvas.get_logical_size())
         fixed_frame_shape = np.array(FRAME_SHAPE)
-        frame = self.scene.frame
+        frame = self.scene.camera.get_preview_frame()
 
         coords = np.zeros(3)
         coords[:2] = (fixed_frame_shape / pixel_shape) * np.array([px, py])

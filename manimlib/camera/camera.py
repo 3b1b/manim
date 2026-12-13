@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import numpy as np
 import wgpu
 from PIL import Image
+from scipy.spatial.transform import Rotation
 
 from manimlib.camera.camera_frame import CameraFrame
 from manimlib.constants import BLACK
@@ -142,6 +143,15 @@ class Camera(object):
         self.draw_at_window_size = window is not None
         self.pixel_shape = (0, 0)
         self.init_frame(**frame_config)
+        # Mouse navigation changes this separate preview frame, never the canonical
+        # camera frame stored in timeline snapshots.
+        self._preview_frame = self.frame.copy() if window is not None else None
+        self._preview_view_offset = np.identity(4)
+        self._preview_frame_source_version = (
+            (self.frame.data.version, self.frame.uniforms.version)
+            if self._preview_frame is not None
+            else None
+        )
         self.init_renderer()
         self.post_processing_effects: list[PostProcessingEffect] = []
         # Kept as a compatibility handle for callers that inspect the former bloom slot.
@@ -151,6 +161,60 @@ class Camera(object):
 
     def init_frame(self, **config) -> None:
         self.frame = CameraFrame(**config)
+
+    def get_preview_frame(self) -> CameraFrame:
+        """Return the live-view camera, separated from the timeline camera state."""
+        if self._preview_frame is None:
+            return self.frame
+
+        source_version = (self.frame.data.version, self.frame.uniforms.version)
+        if source_version != self._preview_frame_source_version:
+            self._preview_frame.become(self.frame, match_updaters=False)
+            self._preview_frame.euler_axes = self.frame.euler_axes
+            self._preview_frame.default_orientation = self.frame.default_orientation
+            if not np.allclose(self._preview_view_offset, np.identity(4), atol=1e-12):
+                view = self._preview_view_offset @ self.frame.get_view_matrix().copy()
+                self._set_frame_from_view_matrix(self._preview_frame, view)
+            self._preview_frame_source_version = source_version
+        return self._preview_frame
+
+    def update_preview_view_offset(self, preview_frame: CameraFrame | None = None) -> None:
+        """Save a live camera gesture as a view-only transform."""
+        if self._preview_frame is None:
+            return
+        if preview_frame is None:
+            preview_frame = self._preview_frame
+        try:
+            base_view = self.frame.get_view_matrix().copy()
+            preview_view = preview_frame.get_view_matrix().copy()
+            self._preview_view_offset = preview_view @ np.linalg.inv(base_view)
+        except np.linalg.LinAlgError:
+            self._preview_view_offset = np.identity(4)
+        self._preview_frame_source_version = (
+            self.frame.data.version,
+            self.frame.uniforms.version,
+        )
+
+    def reset_preview_view(self) -> None:
+        """Clear live-view navigation without changing the animated camera state."""
+        self._preview_view_offset = np.identity(4)
+        self._preview_frame_source_version = None
+
+    @staticmethod
+    def _set_frame_from_view_matrix(frame: CameraFrame, view: np.ndarray) -> None:
+        linear = view[:3, :3]
+        left, singular_values, right = np.linalg.svd(linear)
+        view_rotation = left @ right
+        if np.linalg.det(view_rotation) < 0:
+            left[:, -1] *= -1
+            view_rotation = left @ right
+        scale = 1.0 / float(np.mean(singular_values))
+        center = -np.linalg.solve(linear, view[:3, 3])
+        if not np.isfinite(scale) or scale <= 0 or not np.all(np.isfinite(center)):
+            return
+        frame.set_orientation(Rotation.from_matrix(view_rotation.T))
+        frame.set_height(FRAME_HEIGHT * scale)
+        frame.move_to(center)
 
     def init_renderer(self) -> None:
         # A window's surface can be configured for one device only, so a scene shown in one
@@ -309,7 +373,7 @@ class Camera(object):
 
     # Getting camera attributes
     def get_pixel_size(self) -> float:
-        return self.frame.get_width() / self.get_pixel_shape()[0]
+        return self.get_preview_frame().get_width() / self.get_pixel_shape()[0]
 
     def get_pixel_shape(self) -> tuple[int, int]:
         return self.pixel_shape
@@ -337,7 +401,7 @@ class Camera(object):
         return self.frame.get_center()
 
     def get_location(self) -> tuple[float, float, float]:
-        return self.frame.get_implied_camera_location()
+        return self.get_preview_frame().get_implied_camera_location()
 
     def resize_frame_shape(self, fixed_dimension: bool = False) -> None:
         """
@@ -429,7 +493,7 @@ class Camera(object):
         What every shader reads about where the frame, the camera and the light are,
         written into the block they all share, see Gpu.
         """
-        frame = self.frame
+        frame = self.get_preview_frame()
         self.gpu.frame_uniforms.update(
             view=frame.get_view_matrix().T.flatten(),
             frame_scale=frame.get_scale(),

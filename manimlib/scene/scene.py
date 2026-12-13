@@ -1101,16 +1101,18 @@ class Scene(object):
         if propagate_event is not None and propagate_event is False:
             return
 
-        frame = self.camera.frame
+        frame = self.camera.get_preview_frame()
         # Handle perspective changes
         if self.window.is_key_pressed(ord(manim_config.key_bindings.pan_3d)):
             ff_d_point = frame.to_fixed_frame_point(d_point, relative=True)
             ff_d_point *= self.pan_sensitivity
             frame.increment_theta(-ff_d_point[0])
             frame.increment_phi(ff_d_point[1])
+            self.camera.update_preview_view_offset(frame)
         # Handle frame movements
         elif self.window.is_key_pressed(ord(manim_config.key_bindings.pan)):
             frame.shift(-d_point)
+            self.camera.update_preview_view_offset(frame)
 
     def on_mouse_drag(
         self,
@@ -1120,10 +1122,12 @@ class Scene(object):
         modifiers: int
     ) -> None:
         self.mouse_drag_point.move_to(point)
-        if self.timeline.handle_mouse_drag(self.frame.to_fixed_frame_point(point)):
+        frame = self.camera.get_preview_frame()
+        if self.timeline.handle_mouse_drag(frame.to_fixed_frame_point(point)):
             return
         if self.drag_to_pan:
-            self.frame.shift(-d_point)
+            frame.shift(-d_point)
+            self.camera.update_preview_view_offset(frame)
 
         event_data = {"point": point, "d_point": d_point, "buttons": buttons, "modifiers": modifiers}
         propagate_event = EVENT_DISPATCHER.dispatch(EventType.MouseDragEvent, **event_data)
@@ -1137,7 +1141,9 @@ class Scene(object):
         mods: int
     ) -> None:
         self.mouse_drag_point.move_to(point)
-        if self.timeline.handle_mouse_press(self.frame.to_fixed_frame_point(point)):
+        if self.timeline.handle_mouse_press(
+            self.camera.get_preview_frame().to_fixed_frame_point(point)
+        ):
             return
         event_data = {"point": point, "button": button, "mods": mods}
         propagate_event = EVENT_DISPATCHER.dispatch(EventType.MousePressEvent, **event_data)
@@ -1172,10 +1178,12 @@ class Scene(object):
         rel_offset = -y_pixel_offset / self.camera.get_pixel_height()
         if self.invert_zoom_scroll:
             rel_offset *= -1
-        self.frame.scale(
+        frame = self.camera.get_preview_frame()
+        frame.scale(
             1 - self.scroll_sensitivity * rel_offset,
             about_point=point
         )
+        self.camera.update_preview_view_offset(frame)
 
     def on_key_release(
         self,
@@ -1204,6 +1212,7 @@ class Scene(object):
             return
 
         if char == manim_config.key_bindings.reset:
+            self.camera.reset_preview_view()
             self.play(self.camera.frame.animate.to_default_state())
         elif char == "z" and (modifiers & Mods.CTRL_OR_CMD):
             self.undo()
