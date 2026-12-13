@@ -114,6 +114,56 @@ shader. `SpaceSkyboxExample` demonstrates it with a planet:
 uv run --no-project --python .venv\Scripts\python.exe -m manimlib example_scenes.py SpaceSkyboxExample
 ```
 
+## Post-processing effects
+
+`PostProcessingEffect` is the base class for full-frame GPU effects. Add effects
+to the scene in order; each effect reads the previous stage's texture and writes
+to a separate output texture. `Bloom` is one implementation, and
+`self.add_bloom(...)` remains a convenient shorthand:
+
+```python
+bloom = self.add_bloom(threshold=0.6, intensity=1.5, radius=4)
+self.add_post_processing_effect(MyPostProcessingEffect(...))
+# Later, remove a particular effect:
+self.remove_post_processing_effect(bloom)
+```
+
+`ShaderPostProcessingEffect` is the public convenience class for custom
+single-pass WGSL effects. Its snippet can read or change `color`, and can also
+read `uv`, `resolution`, and a four-float `params` vector. You can pass helper
+function definitions separately when the shader needs them:
+
+```python
+class Invert(ShaderPostProcessingEffect):
+    def __init__(self):
+        super().__init__(
+            "color = vec4f(vec3f(1.0) - color.rgb, color.a);",
+        )
+
+self.add_post_processing_effect(Invert())
+```
+
+`set_params(...)` updates the uniform vector, and `set_shader_code(...)`
+replaces the WGSL snippet. `Posterize` is itself implemented on top of this
+class:
+
+```python
+posterize = self.add_post_processing_effect(Posterize(levels=4))
+posterize.set_levels(6)
+```
+
+Run the showcase with:
+
+```powershell
+uv run --no-project --python .venv\Scripts\python.exe -m manimlib example_scenes.py PosterizeExample
+```
+
+For multi-pass effects or custom GPU layouts, subclass `PostProcessingEffect`
+and implement `apply(self, camera, source_texture, output_texture)`. Use the
+camera's GPU device and queue to render the source into the output. The
+framework uses ping-pong textures between effects, so a pass never samples from
+the texture it is currently rendering into.
+
 ## Style modifiers and themes
 
 `DrawnStyle` adds a jittered second contour, `CartoonStyle` adds a bold

@@ -8,12 +8,16 @@ Features over Manim:
 - Audio synced to timeline for easy voiceover synchronization `self.add_sound("sound.wav")`
 - Skybox object (for cool visuals like a space skybox) `self.add(Skybox("skybox.png"))`
 - Procedural Skybox object for custom shaders `self.add(SpaceSkybox() # example procedural space skybox`
+- Shaders for objects
+- Post processing effects
 - Bloom (looks nice) `self.add_bloom(intensity=3.0, threshold=0.52, radius=5.0)`
 - Zones
 - Styles and themes for objects 
 - Upgraded library requirements to fix ManimGL's requirement of "setuptools<81" among others
 - Convenience functions like automatically making the camera face an object
 - Typst support (ManimCE has it but ManimGL does not)
+
+More technical info on all that in USAGE.md
 
 ## Zones
 What are zones? 

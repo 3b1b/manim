@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
+
 import numpy as np
 import wgpu
 
@@ -105,8 +107,176 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4f {
 }
 """
 
+_SHADER_POSTPROCESS_FRAGMENT = """
+struct Params { values: vec4f, }
+@group(0) @binding(0) var source_texture: texture_2d<f32>;
+@group(0) @binding(1) var source_sampler: sampler;
+@group(0) @binding(2) var<uniform> effect_data: Params;
 
-class Bloom:
+///// INSERT POSTPROCESS FUNCTIONS HERE /////
+
+@fragment
+fn fs_main(in: VertexOutput) -> @location(0) vec4f {
+    let uv = in.uv;
+    let resolution = vec2f(textureDimensions(source_texture));
+    let params = effect_data.values;
+    var color = textureSample(source_texture, source_sampler, uv);
+    ///// INSERT POSTPROCESS COLOR HERE /////
+    return color;
+}
+"""
+
+
+def _make_pipeline(device, code: str, layout):
+    module = device.create_shader_module(code=code)
+    pipeline_layout = device.create_pipeline_layout(bind_group_layouts=[layout])
+    return device.create_render_pipeline(
+        layout=pipeline_layout,
+        vertex={"module": module, "entry_point": "vs_main"},
+        fragment={
+            "module": module,
+            "entry_point": "fs_main",
+            "targets": [{"format": COLOR_FORMAT}],
+        },
+        primitive={"topology": wgpu.PrimitiveTopology.triangle_list},
+    )
+
+
+def _uniform_buffer(device):
+    return device.create_buffer(
+        size=16,
+        usage=wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST,
+    )
+
+
+def _render_pass(encoder, view, pipeline, bind_group):
+    render_pass = encoder.begin_render_pass(color_attachments=[{
+        "view": view,
+        "load_op": wgpu.LoadOp.clear,
+        "store_op": wgpu.StoreOp.store,
+        "clear_value": (0.0, 0.0, 0.0, 0.0),
+    }])
+    render_pass.set_pipeline(pipeline)
+    render_pass.set_bind_group(0, bind_group)
+    render_pass.draw(3)
+    render_pass.end()
+
+
+class PostProcessingEffect(ABC):
+    """Base class for a full-frame GPU effect in the camera render chain.
+
+    ``apply`` reads ``source_texture`` and must render its result to
+    ``output_texture``. The camera supplies distinct textures, so effects can be
+    chained without reading and writing the same texture in one pass.
+    """
+
+    @abstractmethod
+    def apply(self, camera, source_texture, output_texture) -> None:
+        """Render this effect from the source texture into the output texture."""
+        raise NotImplementedError
+
+
+class ShaderPostProcessingEffect(PostProcessingEffect):
+    """A single-pass effect defined by a WGSL fragment snippet.
+
+    The snippet is inserted in a fullscreen fragment shader and can read/write
+    ``color`` (the sampled source pixel), ``uv``, ``resolution``, and ``params``
+    (a ``vec4f`` supplied by the caller). It may also sample ``source_texture``
+    using ``source_sampler``. Optional ``helper_functions`` are inserted at
+    module scope for custom WGSL functions.
+    """
+
+    def __init__(
+        self,
+        wgsl_code: str,
+        params=(0.0, 0.0, 0.0, 0.0),
+        helper_functions: str = "",
+    ):
+        self.wgsl_code = ""
+        self.helper_functions = ""
+        self.set_params(params)
+        self.set_shader_code(wgsl_code, helper_functions)
+        self._device = None
+        self._source_texture = None
+        self._output_texture = None
+
+    def set_params(self, params) -> ShaderPostProcessingEffect:
+        values = np.asarray(params, dtype=np.float32)
+        if values.shape != (4,):
+            raise ValueError("Shader post-processing params must contain exactly four values")
+        self.params = values.copy()
+        return self
+
+    def set_shader_code(
+        self,
+        wgsl_code: str,
+        helper_functions: str | None = None,
+    ) -> ShaderPostProcessingEffect:
+        code = wgsl_code.strip()
+        if not code:
+            raise ValueError("Shader post-processing WGSL code cannot be empty")
+        self.wgsl_code = code
+        if helper_functions is not None:
+            self.helper_functions = helper_functions.strip()
+        # Compiled pipelines are immutable; the next apply rebuilds them.
+        self._device = None
+        return self
+
+    def _ensure_resources(self, camera, source_texture, output_texture) -> None:
+        device = camera.gpu.device
+        if (
+            self._device is device
+            and self._source_texture is source_texture
+            and self._output_texture is output_texture
+        ):
+            return
+
+        entries = [
+            {"binding": 0, "visibility": wgpu.ShaderStage.FRAGMENT,
+             "texture": {"sample_type": wgpu.TextureSampleType.float}},
+            {"binding": 1, "visibility": wgpu.ShaderStage.FRAGMENT,
+             "sampler": {"type": wgpu.SamplerBindingType.filtering}},
+            {"binding": 2, "visibility": wgpu.ShaderStage.FRAGMENT,
+             "buffer": {"type": wgpu.BufferBindingType.uniform}},
+        ]
+        self.layout = device.create_bind_group_layout(entries=entries)
+        shader_code = (
+            _VERTEX_SHADER
+            + _SHADER_POSTPROCESS_FRAGMENT
+            .replace("///// INSERT POSTPROCESS FUNCTIONS HERE /////", self.helper_functions)
+            .replace("///// INSERT POSTPROCESS COLOR HERE /////", self.wgsl_code)
+        )
+        self.pipeline = _make_pipeline(device, shader_code, self.layout)
+        self.params_buffer = _uniform_buffer(device)
+        self.sampler = device.create_sampler(
+            mag_filter=wgpu.FilterMode.linear,
+            min_filter=wgpu.FilterMode.linear,
+            address_mode_u=wgpu.AddressMode.clamp_to_edge,
+            address_mode_v=wgpu.AddressMode.clamp_to_edge,
+        )
+        self.source_view = source_texture.create_view()
+        self.output_view = output_texture.create_view()
+        self.bind_group = device.create_bind_group(
+            layout=self.layout,
+            entries=[
+                {"binding": 0, "resource": self.source_view},
+                {"binding": 1, "resource": self.sampler},
+                {"binding": 2, "resource": {"buffer": self.params_buffer}},
+            ],
+        )
+        self._device = device
+        self._source_texture = source_texture
+        self._output_texture = output_texture
+
+    def apply(self, camera, source_texture, output_texture) -> None:
+        self._ensure_resources(camera, source_texture, output_texture)
+        camera.gpu.queue.write_buffer(self.params_buffer, 0, self.params)
+        encoder = camera.gpu.device.create_command_encoder()
+        _render_pass(encoder, self.output_view, self.pipeline, self.bind_group)
+        camera.gpu.queue.submit([encoder.finish()])
+
+
+class Bloom(PostProcessingEffect):
     """A GPU bloom pass that extracts bright pixels, blurs them, and adds the glow."""
 
     def __init__(
@@ -124,28 +294,13 @@ class Bloom:
         self._source_texture = None
         self._output_texture = None
 
-    @staticmethod
-    def _make_pipeline(device, code: str, layout):
-        module = device.create_shader_module(code=code)
-        pipeline_layout = device.create_pipeline_layout(bind_group_layouts=[layout])
-        return device.create_render_pipeline(
-            layout=pipeline_layout,
-            vertex={"module": module, "entry_point": "vs_main"},
-            fragment={
-                "module": module,
-                "entry_point": "fs_main",
-                "targets": [{"format": COLOR_FORMAT}],
-            },
-            primitive={"topology": wgpu.PrimitiveTopology.triangle_list},
-        )
-
-    def _ensure_resources(self, camera) -> None:
+    def _ensure_resources(self, camera, source_texture, output_texture) -> None:
         width, height = camera.pixel_shape
         size = (width, height)
         if (
             self._size == size
-            and self._source_texture is camera.color_texture
-            and self._output_texture is camera.output_texture
+            and self._source_texture is source_texture
+            and self._output_texture is output_texture
         ):
             return
 
@@ -163,8 +318,8 @@ class Bloom:
         )
         self.bright_view = self.bright_texture.create_view()
         self.blur_view = self.blur_texture.create_view()
-        self.source_view = camera.color_texture.create_view()
-        self.output_view = camera.output_texture.create_view()
+        self.source_view = source_texture.create_view()
+        self.output_view = output_texture.create_view()
         self.sampler = device.create_sampler(
             mag_filter=wgpu.FilterMode.linear,
             min_filter=wgpu.FilterMode.linear,
@@ -172,9 +327,9 @@ class Bloom:
             address_mode_v=wgpu.AddressMode.clamp_to_edge,
         )
 
-        self.bright_params = self._uniform_buffer(device)
-        self.blur_params = self._uniform_buffer(device)
-        self.composite_params = self._uniform_buffer(device)
+        self.bright_params = _uniform_buffer(device)
+        self.blur_params = _uniform_buffer(device)
+        self.composite_params = _uniform_buffer(device)
         texture_entries = [
             {"binding": 0, "visibility": wgpu.ShaderStage.FRAGMENT,
              "texture": {"sample_type": wgpu.TextureSampleType.float}},
@@ -195,9 +350,9 @@ class Bloom:
              "buffer": {"type": wgpu.BufferBindingType.uniform}},
         ]
         self.composite_layout = device.create_bind_group_layout(entries=composite_entries)
-        self.bright_pipeline = self._make_pipeline(device, _BRIGHT_SHADER, self.single_texture_layout)
-        self.blur_pipeline = self._make_pipeline(device, _BLUR_SHADER, self.single_texture_layout)
-        self.composite_pipeline = self._make_pipeline(device, _COMPOSITE_SHADER, self.composite_layout)
+        self.bright_pipeline = _make_pipeline(device, _BRIGHT_SHADER, self.single_texture_layout)
+        self.blur_pipeline = _make_pipeline(device, _BLUR_SHADER, self.single_texture_layout)
+        self.composite_pipeline = _make_pipeline(device, _COMPOSITE_SHADER, self.composite_layout)
 
         self.bright_group = self._single_texture_group(
             device, self.source_view, self.bright_params,
@@ -215,15 +370,8 @@ class Bloom:
             ],
         )
         self._size = size
-        self._source_texture = camera.color_texture
-        self._output_texture = camera.output_texture
-
-    @staticmethod
-    def _uniform_buffer(device):
-        return device.create_buffer(
-            size=16,
-            usage=wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST,
-        )
+        self._source_texture = source_texture
+        self._output_texture = output_texture
 
     def _single_texture_group(self, device, texture_view, params):
         return device.create_bind_group(
@@ -235,21 +383,8 @@ class Bloom:
             ],
         )
 
-    @staticmethod
-    def _render_pass(encoder, view, pipeline, bind_group):
-        render_pass = encoder.begin_render_pass(color_attachments=[{
-            "view": view,
-            "load_op": wgpu.LoadOp.clear,
-            "store_op": wgpu.StoreOp.store,
-            "clear_value": (0.0, 0.0, 0.0, 0.0),
-        }])
-        render_pass.set_pipeline(pipeline)
-        render_pass.set_bind_group(0, bind_group)
-        render_pass.draw(3)
-        render_pass.end()
-
-    def apply(self, camera) -> None:
-        self._ensure_resources(camera)
+    def apply(self, camera, source_texture, output_texture) -> None:
+        self._ensure_resources(camera, source_texture, output_texture)
         queue = camera.gpu.queue
         queue.write_buffer(
             self.bright_params, 0,
@@ -265,7 +400,33 @@ class Bloom:
         )
 
         encoder = camera.gpu.device.create_command_encoder()
-        self._render_pass(encoder, self.bright_view, self.bright_pipeline, self.bright_group)
-        self._render_pass(encoder, self.blur_view, self.blur_pipeline, self.blur_group)
-        self._render_pass(encoder, self.output_view, self.composite_pipeline, self.composite_group)
+        _render_pass(encoder, self.bright_view, self.bright_pipeline, self.bright_group)
+        _render_pass(encoder, self.blur_view, self.blur_pipeline, self.blur_group)
+        _render_pass(encoder, self.output_view, self.composite_pipeline, self.composite_group)
         queue.submit([encoder.finish()])
+
+
+class Posterize(ShaderPostProcessingEffect):
+    """Reduce each RGB channel to a fixed number of color levels per pixel."""
+
+    _WGSL = """
+    let steps = max(params.x, 1.0);
+    color = vec4f(floor(color.rgb * steps + vec3f(0.5)) / steps, color.a);
+    """
+
+    def __init__(self, levels: int = 5):
+        levels = self._validate_levels(levels)
+        self.levels = levels
+        super().__init__(self._WGSL, params=(levels - 1, 0.0, 0.0, 0.0))
+
+    @staticmethod
+    def _validate_levels(levels: int) -> int:
+        levels = int(levels)
+        if levels < 2:
+            raise ValueError("Posterize levels must be at least 2")
+        return levels
+
+    def set_levels(self, levels: int) -> Posterize:
+        self.levels = self._validate_levels(levels)
+        self.set_params((self.levels - 1, 0.0, 0.0, 0.0))
+        return self

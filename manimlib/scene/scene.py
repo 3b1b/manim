@@ -34,7 +34,7 @@ from manimlib.scene.scene_embed import CheckpointManager
 from manimlib.scene.scene_file_writer import SceneFileWriter
 from manimlib.scene.timeline import SceneTimeline
 from manimlib.scene.zone import Zone, _normalize_direction
-from manimlib.renderer.postprocess import Bloom
+from manimlib.renderer.postprocess import Bloom, PostProcessingEffect
 from manimlib.utils.dict_ops import merge_dicts_recursively
 from manimlib.utils.family_ops import extract_mobject_family_members
 from manimlib.utils.family_ops import recursive_mobject_remove
@@ -836,6 +836,17 @@ class Scene(object):
         self.timeline.audio_changed()
 
     # Timeline playback helpers
+
+    def add_post_processing_effect(
+        self,
+        effect: PostProcessingEffect,
+    ) -> PostProcessingEffect:
+        """Append a GPU post-processing effect to the scene's render chain."""
+        return self.camera.add_post_processing_effect(effect)
+
+    def remove_post_processing_effect(self, effect: PostProcessingEffect) -> None:
+        """Remove a previously added GPU post-processing effect."""
+        self.camera.remove_post_processing_effect(effect)
 
     def add_bloom(
         self,

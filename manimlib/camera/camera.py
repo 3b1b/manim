@@ -16,7 +16,7 @@ from manimlib.mobject.mobject import Point
 from manimlib.renderer.gpu import Gpu
 from manimlib.renderer.pipeline import COLOR_FORMAT
 from manimlib.renderer.pipeline import DEPTH_STENCIL_FORMAT
-from manimlib.renderer.postprocess import Bloom
+from manimlib.renderer.postprocess import Bloom, PostProcessingEffect
 from manimlib.renderer.renderer import Renderer
 from manimlib.utils.color import color_to_rgba
 
@@ -143,6 +143,8 @@ class Camera(object):
         self.pixel_shape = (0, 0)
         self.init_frame(**frame_config)
         self.init_renderer()
+        self.post_processing_effects: list[PostProcessingEffect] = []
+        # Kept as a compatibility handle for callers that inspect the former bloom slot.
         self.bloom_effect: Bloom | None = None
         self.init_target()
         self.init_light_source()
@@ -218,7 +220,8 @@ class Camera(object):
             ),
         )
         self.output_texture = self.color_texture
-        if self.bloom_effect is not None:
+        self.post_processing_textures = []
+        if self.post_processing_effects:
             self.output_texture = device.create_texture(
                 size=(width, height, 1),
                 format=COLOR_FORMAT,
@@ -228,6 +231,16 @@ class Camera(object):
                     | wgpu.TextureUsage.TEXTURE_BINDING
                 ),
             )
+            for _ in range(len(self.post_processing_effects) - 1):
+                self.post_processing_textures.append(device.create_texture(
+                    size=(width, height, 1),
+                    format=COLOR_FORMAT,
+                    usage=(
+                        wgpu.TextureUsage.RENDER_ATTACHMENT
+                        | wgpu.TextureUsage.COPY_SRC
+                        | wgpu.TextureUsage.TEXTURE_BINDING
+                    ),
+                ))
         self.multisample_texture = None
         if samples > 1:
             self.multisample_texture = device.create_texture(
@@ -349,17 +362,67 @@ class Camera(object):
         self.refresh_uniforms()
         self.gpu.send_frame_uniforms()
         self.renderer.draw(mobjects, self.get_attachments())
-        if self.bloom_effect is not None:
-            self.bloom_effect.apply(self)
+        if self.post_processing_effects:
+            source_texture = self.color_texture
+            last_index = len(self.post_processing_effects) - 1
+            for index, effect in enumerate(self.post_processing_effects):
+                output_texture = (
+                    self.output_texture
+                    if index == last_index
+                    else self.post_processing_textures[index]
+                )
+                effect.apply(self, source_texture, output_texture)
+                source_texture = output_texture
         if self.window is not None:
             self.window.show(self.frame_view)
 
+    def add_post_processing_effect(self, effect: PostProcessingEffect) -> PostProcessingEffect:
+        """Append an effect to the full-frame post-processing chain."""
+        if any(existing is effect for existing in self.post_processing_effects):
+            return effect
+        self.post_processing_effects.append(effect)
+        if isinstance(effect, Bloom) and self.bloom_effect is None:
+            self.bloom_effect = effect
+        self.init_target()
+        return effect
+
+    def remove_post_processing_effect(self, effect: PostProcessingEffect) -> None:
+        """Remove an effect from the chain if it is currently installed."""
+        remaining_effects = [
+            existing for existing in self.post_processing_effects if existing is not effect
+        ]
+        if len(remaining_effects) == len(self.post_processing_effects):
+            return
+        self.post_processing_effects = remaining_effects
+        if self.bloom_effect is effect:
+            self.bloom_effect = next(
+                (existing for existing in self.post_processing_effects if isinstance(existing, Bloom)),
+                None,
+            )
+        self.init_target()
+
     def set_bloom(self, effect: Bloom | None) -> None:
-        """Enable, replace, or remove the camera's bloom post-processing effect."""
+        """Enable, replace, or remove bloom while preserving other effects."""
         if effect is self.bloom_effect:
             return
+        old_effect = self.bloom_effect
+        if old_effect is not None:
+            old_index = next(
+                (i for i, existing in enumerate(self.post_processing_effects) if existing is old_effect),
+                None,
+            )
+            if old_index is not None:
+                if effect is None:
+                    self.post_processing_effects.pop(old_index)
+                else:
+                    self.post_processing_effects[old_index] = effect
+            elif effect is not None:
+                self.post_processing_effects.append(effect)
+        elif effect is not None and not any(existing is effect for existing in self.post_processing_effects):
+            self.post_processing_effects.append(effect)
         self.bloom_effect = effect
-        self.init_target()
+        if old_effect is not effect:
+            self.init_target()
 
     def refresh_uniforms(self) -> None:
         """
