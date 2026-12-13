@@ -128,7 +128,34 @@ def read_shader_file(filename: str) -> str | None:
     return result
 
 
+# How many colors a colormap is sampled at, which is the length of the shader array the
+# generated snippet declares, see inserts/finalize_color.wgsl
+COLORMAP_STOPS = 9
+
+
 def get_colormap_code(rgb_list: Sequence[float]) -> str:
     """A list of colors as a shader array literal, for a snippet coloring by a value"""
-    colors = ", ".join("vec3f({}, {}, {})".format(*rgb) for rgb in rgb_list)
-    return f"array<vec3f, {len(rgb_list)}>({colors})"
+    colors = list(rgb_list)
+    # A shader array holds a fixed number of colors, so any other count is spread over these
+    if len(colors) != COLORMAP_STOPS:
+        colors = resample_colors(colors, COLORMAP_STOPS)
+    text = ", ".join("vec3f({}, {}, {})".format(*rgb) for rgb in colors)
+    return f"array<vec3f, {COLORMAP_STOPS}>({text})"
+
+
+def resample_colors(colors: Sequence, count: int) -> list:
+    """The same colors over that many stops, by straight lines between the ones given"""
+    last = len(colors) - 1
+    if last <= 0:
+        return [colors[0] if colors else (0.0, 0.0, 0.0)] * count
+    resampled = []
+    for index in range(count):
+        position = index * last / (count - 1)
+        low = min(int(position), last)
+        high = min(low + 1, last)
+        weight = position - low
+        resampled.append(tuple(
+            start + (end - start) * weight
+            for start, end in zip(colors[low], colors[high])
+        ))
+    return resampled

@@ -206,6 +206,10 @@ class Window(object):
         self.present_sampler = self.device.create_sampler(
             mag_filter=wgpu.FilterMode.linear, min_filter=wgpu.FilterMode.linear,
         )
+        # The group holding the frame is kept for as long as the frame's view is the same
+        # object, see present
+        self.present_group = None
+        self.present_view = None
         module = self.gpu.module(read_shader_file(PRESENT_SHADER))
         self.present_pipeline = self.device.create_render_pipeline(
             layout=self.device.create_pipeline_layout(
@@ -225,10 +229,17 @@ class Window(object):
         Draws the finished frame onto what the surface gave us, stretched to fill it, see
         shaders/present.wgsl. A pass of its own, the two textures differing in size and format.
         """
-        bind_group = self.device.create_bind_group(layout=self.present_layout, entries=[
-            {"binding": 0, "resource": self.frame_view},
-            {"binding": 1, "resource": self.present_sampler},
-        ])
+        # Made again only when the frame itself was made again, which presenting must not
+        # make a habit of: a group is a driver allocation, and this is where a frame waits
+        if self.present_group is None or self.present_view is not self.frame_view:
+            self.present_group = self.device.create_bind_group(
+                layout=self.present_layout, entries=[
+                    {"binding": 0, "resource": self.frame_view},
+                    {"binding": 1, "resource": self.present_sampler},
+                ],
+            )
+            self.present_view = self.frame_view
+        bind_group = self.present_group
         encoder = self.device.create_command_encoder()
         render_pass = encoder.begin_render_pass(color_attachments=[{
             "view": target_view,

@@ -45,6 +45,8 @@ class SharedBuffer(object):
         self.usage = usage | wgpu.BufferUsage.COPY_DST
         self.alignment = alignment
         self.window = alignment
+        # The widest stretch asked for since the last reset, see shrink_window
+        self.widest = 0
         self.first_capacity = first_capacity
         self.used = 0
         self.capacity = 0
@@ -69,6 +71,8 @@ class SharedBuffer(object):
         stretch = nbytes + -nbytes % self.alignment
         offset = self.used
         self.used += stretch
+        if stretch > self.widest:
+            self.widest = stretch
         wider = stretch > self.window
         if wider:
             self.window = stretch
@@ -110,6 +114,7 @@ class SharedBuffer(object):
 
     def reset(self) -> None:
         self.used = 0
+        self.widest = 0
 
     def put(
         self,
@@ -141,13 +146,28 @@ class SharedBuffer(object):
     def upload(self) -> None:
         """Whatever was written into since the last send, in one write"""
         start = self.dirty_start
-        if start < 0:
+        if start >= 0:
+            self.gpu.queue.write_buffer(
+                self.buffer, start, self.blocks, start, self.dirty_end - start,
+            )
+            self.dirty_start = -1
+            self.dirty_end = 0
+        # Every stretch of this frame has been claimed by now
+        self.shrink_window()
+
+    def shrink_window(self) -> None:
+        """
+        The binding back to the widest stretch this frame asked for, that being all of them
+        now. Growing only would leave every bind group sized for the widest mobject the buffer
+        ever held, which a scene that lost that mobject would keep paying for.
+        """
+        if self.widest == 0:
             return
-        self.gpu.queue.write_buffer(
-            self.buffer, start, self.blocks, start, self.dirty_end - start,
-        )
-        self.dirty_start = -1
-        self.dirty_end = 0
+        window = max(self.widest, self.alignment)
+        if window >= self.window:
+            return
+        self.window = window
+        self.make_bindings()
 
     def matching_claims(self) -> list[bool]:
         """

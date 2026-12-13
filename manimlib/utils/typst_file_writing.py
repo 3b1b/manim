@@ -68,12 +68,43 @@ def typst_to_svg(source: str) -> str:
     return simplify_typst_svg(svg)
 
 
+def _page_size(root) -> tuple[float, float] | None:
+    """The page's width and height in user units, from the view box Typst writes"""
+    view_box = (root.get("viewBox") or "").replace(",", " ").split()
+    if len(view_box) != 4:
+        return None
+    try:
+        return float(view_box[2]), float(view_box[3])
+    except ValueError:
+        return None
+
+
+def _fills_page(path, page: tuple[float, float], tolerance: float = 1e-3) -> bool:
+    """Whether this path is a rectangle of the page's own size"""
+    from svgelements import Path as SvgPath
+
+    try:
+        x_min, y_min, x_max, y_max = SvgPath(path.get("d") or "").bbox()
+    except Exception:
+        # Geometry this reader cannot make sense of is not the page background
+        return False
+    width, height = page
+    return (
+        abs(x_min) <= tolerance
+        and abs(y_min) <= tolerance
+        and abs(x_max - width) <= tolerance
+        and abs(y_max - height) <= tolerance
+    )
+
+
 def simplify_typst_svg(svg: str) -> str:
     """Expand Typst glyph references for Manim's SVG importer.
 
     Typst exports glyph paths inside ``symbol`` definitions referenced by
     ``use`` elements. ManimGL's SVG importer intentionally skips ``use``, so
-    inline those paths and remove the page-sized background path Typst emits.
+    inline those paths, and take out the page-sized background path Typst emits.
+    A definition the importer would read as ordinary geometry goes too, and
+    nothing else does: a document's own paths are kept.
     """
     root = ET.fromstring(svg)
 
@@ -106,11 +137,21 @@ def simplify_typst_svg(svg: str) -> str:
             parent.insert(index + offset, clone)
         parent.remove(use)
 
-    # Typst's first top-level path paints the whole auto-sized page white.
-    for child in list(root):
-        if tag_name(child) == "path":
-            root.remove(child)
-    for child in list(root):
-        if tag_name(child) == "defs":
-            root.remove(child)
+    # A symbol is now drawn where it was used, so the definition would draw it again. A clip
+    # path would be read as ordinary geometry, the importer not clipping anything, and paint
+    # over the page instead. Everything else a document defines is left alone.
+    for element in list(root.iter()):
+        if tag_name(element) in ("symbol", "clipPath"):
+            parent = parents.get(element)
+            if parent is not None:
+                parent.remove(element)
+
+    # Typst's first top-level path paints the whole auto-sized page white. Only a path as big
+    # as the page is taken out: a document's own rectangle can share its outline exactly.
+    page = _page_size(root)
+    if page is not None:
+        for child in list(root):
+            if tag_name(child) == "path" and _fills_page(child, page):
+                root.remove(child)
+                break
     return ET.tostring(root, encoding="unicode")

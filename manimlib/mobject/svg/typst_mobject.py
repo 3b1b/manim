@@ -58,6 +58,9 @@ class Typst(SVGMobject):
                 **kwargs,
             )
             self.scale(_typst_scale_factor() * font_size)
+            # Written after the scale, whose side effect multiplies whatever the attribute
+            # holds, so that the size reported is the one asked for
+            self.font_size = font_size
 
     def _handle_scale_side_effects(self, scale_factor):
         self.font_size *= scale_factor

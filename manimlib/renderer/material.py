@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import re
-
 from manimlib.renderer.shader_source import DATA_BINDING
 from manimlib.renderer.shader_source import FIRST_TEXTURE_BINDING
 from manimlib.renderer.shader_source import SAMPLER_BINDING
@@ -60,7 +58,9 @@ class Material(object):
             self.texture_names, self.texture_kinds,
         )
         for old, new in replacements.items():
-            code = re.sub(old, new, code)
+            # A plain replace: the new side is code, and a backslash in it is part of a
+            # comment or an escape rather than a group reference to substitute
+            code = code.replace(old, new)
         return code
 
     def pipeline(self, module: str, state: PipelineState) -> Any:

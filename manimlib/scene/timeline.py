@@ -458,8 +458,18 @@ class SceneTimeline:
                 del self.frame_times[idx:]
                 self.frames.append(TimelineFrame(time=t, state=state))
                 self.frame_times.append(t)
-            self.segments = [seg for seg in self.segments if seg.end_time <= t]
-            self.current_index = len(self.frames) - 1
+            # The frames past the new branch are gone, so a segment kept has to end within
+            # what is left of the timeline, or seeking to it lands on the wrong frame
+            last = len(self.frames) - 1
+            kept = []
+            for segment in self.segments:
+                if segment.end_time > t:
+                    continue
+                segment.end_frame = min(segment.end_frame, last)
+                segment.start_frame = min(segment.start_frame, segment.end_frame)
+                kept.append(segment)
+            self.segments = kept
+            self.current_index = last
             return
 
         ref_state = self.frames[-1].state if self.frames else None

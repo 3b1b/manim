@@ -127,6 +127,9 @@ class Scene(object):
         self.file_writer = SceneFileWriter(self, **self.file_writer_config)
         self.mobjects: list[Mobject] = [self.camera.frame]
         self.id_to_mobject_map: dict[int, Mobject] = dict()
+        # The family members a theme has already been offered, kept here so that adding one
+        # mobject does not walk the whole scene, see add
+        self._themed_members: set[Mobject] = set()
         self.num_plays: int = 0
         self.time: float = 0
         self.skip_time: float = 0
@@ -378,6 +381,9 @@ class Scene(object):
         # also pick up edits to WGSL files before the new scene builds materials.
         from manimlib.renderer.shader_source import read_shader_file
         read_shader_file.cache_clear()
+        # The device outlives the scene, so an image or a video is read from its file again
+        # rather than drawn as it was first loaded, see Gpu.drop_images
+        self.camera.gpu.drop_images()
         # If another save lands while a previous version is rebuilding, retain
         # the user's original playhead and transport state. The reconstruction
         # timeline itself temporarily reports playing while it catches up.
@@ -532,11 +538,14 @@ class Scene(object):
         Mobjects will be displayed, from background to
         foreground in the order with which they are added.
         """
-        if self.theme is not None:
-            existing_members = set(self.get_mobject_family_members())
-            for mobject in new_mobjects:
-                self.theme.apply_new(mobject, existing_members)
+        # Removed first, so that whatever is being added is treated as new by the theme below
         self.remove(*new_mobjects)
+        for mobject in new_mobjects:
+            if self.theme is not None:
+                self.theme.apply_new(mobject, self._themed_members)
+            # Registered as it is added, so that a theme applied later leaves it alone. This
+            # is what keeps an add from walking the scene, see _themed_members
+            self._themed_members.update(mobject.get_family())
         self.mobjects += new_mobjects
         # No reordering by z_index here: this list stays in the order things were added, and
         # the renderer settles what a z_index has to say about drawing order, see
@@ -574,6 +583,9 @@ class Scene(object):
                 *replacements,
                 *self.mobjects[index + 1:]
             ]
+            self._themed_members.difference_update(mobject.get_family())
+            for replacement in replacements:
+                self._themed_members.update(replacement.get_family())
         return self
 
     @affects_mobject_list
@@ -589,6 +601,8 @@ class Scene(object):
         to_remove = set(extract_mobject_family_members(mobjects_to_remove))
         new_mobjects, _ = recursive_mobject_remove(self.mobjects, to_remove)
         self.mobjects = new_mobjects
+        # What leaves the scene is new again if it comes back, as far as a theme is concerned
+        self._themed_members.difference_update(to_remove)
 
     @affects_mobject_list
     def remove_all_except(self, *mobjects_to_keep : Mobject):
@@ -603,11 +617,14 @@ class Scene(object):
     def bring_to_back(self, *mobjects: Mobject):
         self.remove(*mobjects)
         self.mobjects = list(mobjects) + self.mobjects
+        for mobject in mobjects:
+            self._themed_members.update(mobject.get_family())
         return self
 
     @affects_mobject_list
     def clear(self):
         self.mobjects = []
+        self._themed_members.clear()
         return self
 
     def get_mobjects(self) -> list[Mobject]:
@@ -1236,8 +1253,10 @@ class Scene(object):
         if symbol == Keys.F5 and not (modifiers & Mods.ANY):
             self._force_source_reload = True
         elif char == manim_config.key_bindings.reset:
+            # Only the live view is reset. The camera frame belongs to the scene, and the
+            # timeline records it every frame, so moving it here would be recorded and
+            # would change what the scene plays back, see get_preview_frame.
             self.camera.reset_preview_view()
-            self.play(self.camera.frame.animate.to_default_state())
         elif char == "z" and (modifiers & Mods.CTRL_OR_CMD):
             self.undo()
         elif char == "z" and (modifiers & (Mods.CTRL_OR_CMD | Mods.SHIFT)):

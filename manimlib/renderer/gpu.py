@@ -229,6 +229,15 @@ class Gpu(object):
             self.stacks[key] = stack_view(texture)
         return self.stacks[key]
 
+    def drop_images(self) -> None:
+        """
+        Forgets every image uploaded, so that the file each came from is read again. The
+        device outlives the scenes shown with it, so an edited image would otherwise stay as
+        it was first loaded for as long as the window is open.
+        """
+        self.textures.clear()
+        self.stacks.clear()
+
     def sampler(self, texture_filter: str = "linear") -> Any:
         """
         How an image is read between its pixels: "linear" blends, "nearest" takes the nearest

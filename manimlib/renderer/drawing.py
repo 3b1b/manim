@@ -310,6 +310,10 @@ class SurfaceDrawing(Drawing):
         self.order_buffer: Any = None
         self.order_count = 0
         self.ordered = False
+        # Which points and which camera position that order came from, so that a surface
+        # which has not moved is not sorted again, see order_triangles_by_depth
+        self.order_version = -1
+        self.order_camera: tuple | None = None
 
     def write_uniforms(self) -> bool:
         changed = super().write_uniforms()
@@ -326,20 +330,39 @@ class SurfaceDrawing(Drawing):
         """
         Lists the vertices of every triangle of the mesh, three to each, those furthest from
         the camera first, in a buffer to be drawn through. False if there are no triangles.
+
+        Sorting costs the triangle count in python, so the order stands until the points move
+        or the camera does, and then it is worked out again.
         """
+        gpu = self.material.gpu
+        camera_position = tuple(
+            float(value) for value in gpu.frame_uniforms["camera_position"]
+        )
+        version = self.mobject.data.version
+        if (
+            self.order_buffer is not None
+            and version == self.order_version
+            and camera_position == self.order_camera
+        ):
+            return True
+
         first_vertices, middles = self.mobject.get_triangles()
         if len(first_vertices) == 0:
             return False
-        camera_position = self.material.gpu.frame_uniforms["camera_position"]
         offsets = middles - np.array(camera_position)
         order = np.argsort(-np.einsum("ij,ij->i", offsets, offsets))
         vertices = first_vertices[order, np.newaxis] + np.arange(3)
+        self.order_version = version
+        self.order_camera = camera_position
         self.write_order_buffer(vertices.astype(np.uint32).reshape(-1))
         return True
 
     def write_order_buffer(self, indices: np.ndarray) -> None:
-        if self.order_buffer is not None and self.order_buffer.size != indices.nbytes:
-            self.order_buffer.destroy()
+        # Grown rather than remade: a buffer of a given size serves every count which fits in
+        # it, and making one is driver work the frame would wait for
+        if self.order_buffer is None or self.order_buffer.size < indices.nbytes:
+            if self.order_buffer is not None:
+                self.order_buffer.destroy()
             self.order_buffer = None
         if self.order_buffer is None:
             self.order_buffer = self.material.gpu.device.create_buffer(
