@@ -270,7 +270,7 @@ class Tex(StringMobject):
 
         if replace_all:
             return VGroup(*decimal_mobs)
-        return decimal_mobs[index]
+        return decimal_mobs[0]
 
 
 class TexText(Tex):
