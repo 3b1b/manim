@@ -904,7 +904,7 @@ class VertexShaderStyleExample(ThreeDScene):
         )
         sphere = Sphere(
             radius=2,
-            color=BLUE,
+            color=PURPLE,
             resolution=(64, 48),
         ).shift(LEFT*2.5)
         sphere2 = Sphere(
@@ -913,7 +913,7 @@ class VertexShaderStyleExample(ThreeDScene):
             resolution=(64, 48),
         ).shift(RIGHT*2.5)
         shader_style = ShaderStyle(
-            "point += normal * (0.22 * sin(point.x * 4.0 + frame.time * 2.0));",
+            "point += normal * (0.22 * sin(point.x * 10.0 + frame.time * 2.0));",
             stage="vertex",
             target="fill",
         )

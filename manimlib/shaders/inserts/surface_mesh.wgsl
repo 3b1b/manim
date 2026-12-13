@@ -134,19 +134,36 @@ fn step_is_flat(step: vec3f, grid_step: vec3f) -> bool {
 fn grid_normal_styled_local(rc: vec2i) -> vec3f {
     let row = vec2i(1, 0);
     let col = vec2i(0, 1);
-    var du = styled_grid_point(rc + row) - styled_grid_point(rc - row);
-    var dv = styled_grid_point(rc + col) - styled_grid_point(rc - col);
+    /*
+    The eight styled points around this one, each measured once into a table. Written out as
+    twelve separate calls instead, every one of them pastes a whole raw normal into the shader
+    the driver compiles, and compiling that takes seconds: an edit to a style then freezes the
+    window for as long as the driver works. The values are the same either way.
+    */
+    let offsets = array<vec2i, 8>(
+        row, -row, col, -col,
+        row + col, -row + col, row - col, -row - col,
+    );
+    var styled: array<vec3f, 8>;
+    for (var i = 0u; i < 8u; i++) {
+        let neighbor = clamp_to_grid(rc + offsets[i]);
+        styled[i] = apply_surface_vertex_style(
+            grid_point(neighbor), grid_normal_raw(neighbor),
+        );
+    }
+    var du = styled[0] - styled[1];
+    var dv = styled[2] - styled[3];
     if (step_is_flat(du, grid_point(rc + row) - grid_point(rc - row))) {
-        du = styled_grid_point(rc + row + col) - styled_grid_point(rc - row + col);
+        du = styled[4] - styled[5];
     }
     if (step_is_flat(du, grid_point(rc + row + col) - grid_point(rc - row + col))) {
-        du = styled_grid_point(rc + row - col) - styled_grid_point(rc - row - col);
+        du = styled[6] - styled[7];
     }
     if (step_is_flat(dv, grid_point(rc + col) - grid_point(rc - col))) {
-        dv = styled_grid_point(rc + col + row) - styled_grid_point(rc - col + row);
+        dv = styled[4] - styled[6];
     }
     if (step_is_flat(dv, grid_point(rc + col + row) - grid_point(rc - col + row))) {
-        dv = styled_grid_point(rc + col - row) - styled_grid_point(rc - col - row);
+        dv = styled[5] - styled[7];
     }
     return normalize(cross(du, dv));
 }

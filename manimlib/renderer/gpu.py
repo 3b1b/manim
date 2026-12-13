@@ -161,6 +161,9 @@ class Gpu(object):
         # references to, see Renderer.draw
         self.rebinds = 0
         self.modules: dict[str, Any] = dict()
+        # What the generation before this one built, still usable where its source is unchanged
+        self.previous_modules: dict[str, Any] = dict()
+        self.previous_pipelines: dict[tuple, Any] = dict()
         self.textures: dict[Any, Any] = dict()
         # Views onto stacks of images, one per key, see texture_stack
         self.stacks: dict[Any, Any] = dict()
@@ -174,7 +177,12 @@ class Gpu(object):
     def module(self, code: str) -> Any:
         """One module holds both stages of a shader, sharing a struct rather than a varying"""
         if code not in self.modules:
-            self.modules[code] = self.device.create_shader_module(code=code)
+            # A reload usually edits one shader, so the module of every other one is moved
+            # over from the generation before rather than compiled again, see new_generation
+            module = self.previous_modules.pop(code, None)
+            if module is None:
+                module = self.device.create_shader_module(code=code)
+            self.modules[code] = module
         return self.modules[code]
 
     def texture(self, path: str) -> Any:
@@ -238,6 +246,31 @@ class Gpu(object):
         self.textures.clear()
         self.stacks.clear()
 
+    def new_generation(self) -> None:
+        """
+        Says that shaders are to be built from source which has changed since the caches were
+        filled: a style snippet or a shader file was edited, or the scene which asked for it
+        was reloaded. A module is kept under its whole source and a pipeline under the module,
+        so every edit left the ones built from the old source on the device for as long as the
+        window was open. They are let go here, and the next frame compiles what the source
+        says now.
+
+        The layouts and samplers stay: there are as many of them as there are kinds of mobject
+        and modes of filtering rather than as many as there are edits, and the buffers which
+        were already bound through them keep their bind groups.
+
+        Nothing is thrown away here, only set aside. A reload usually edits one shader, and
+        compiling every pipeline again would freeze the window for seconds, so a module or a
+        pipeline asked for again is moved back where it was, the one built from the edited
+        source being the only one made afresh. What no shader asks for is dropped at the next
+        generation, so the caches hold no more than the one before.
+        """
+        # What the generation before had set aside and nothing asked for is dropped here
+        self.previous_modules = self.modules
+        self.previous_pipelines = self.pipelines
+        self.modules = dict()
+        self.pipelines = dict()
+
     def sampler(self, texture_filter: str = "linear") -> Any:
         """
         How an image is read between its pixels: "linear" blends, "nearest" takes the nearest
@@ -299,9 +332,12 @@ class Gpu(object):
         """
         key = (layout, module, state, self.samples)
         if key not in self.pipelines:
-            self.pipelines[key] = build_pipeline(
-                self.device, layout, module, state, self.samples,
-            )
+            pipeline = self.previous_pipelines.pop(key, None)
+            if pipeline is None:
+                pipeline = build_pipeline(
+                    self.device, layout, module, state, self.samples,
+                )
+            self.pipelines[key] = pipeline
         return self.pipelines[key]
 
     # Where mobjects' values are gathered

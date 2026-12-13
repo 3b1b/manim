@@ -384,6 +384,9 @@ class Scene(object):
         # The device outlives the scene, so an image or a video is read from its file again
         # rather than drawn as it was first loaded, see Gpu.drop_images
         self.camera.gpu.drop_images()
+        # The shaders are built afresh too, the source they come from having been edited,
+        # see Gpu.new_generation
+        self.camera.gpu.new_generation()
         # If another save lands while a previous version is rebuilding, retain
         # the user's original playhead and transport state. The reconstruction
         # timeline itself temporarily reports playing while it catches up.

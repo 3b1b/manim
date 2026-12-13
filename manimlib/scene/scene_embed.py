@@ -179,6 +179,9 @@ class InteractiveSceneEmbed:
         run_config.is_reload = True
         if embed_line:
             run_config.embed_line = embed_line
+        # The reloaded scene may build shaders from different source, and the device and its
+        # caches outlive the scene, see Gpu.new_generation
+        self.camera.gpu.new_generation()
 
         print("Reloading...")
         self.shell.run_line_magic("exit_raise", "")

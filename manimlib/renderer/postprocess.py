@@ -149,6 +149,12 @@ def _uniform_buffer(device):
     )
 
 
+def _free(gpu_object) -> None:
+    """Free a texture or a buffer now, rather than when Python gets to it"""
+    if gpu_object is not None:
+        gpu_object.destroy()
+
+
 def _render_pass(encoder, view, pipeline, bind_group):
     render_pass = encoder.begin_render_pass(color_attachments=[{
         "view": view,
@@ -231,6 +237,30 @@ class ShaderPostProcessingEffect(PostProcessingEffect):
         ):
             return
 
+        if self._device is not device:
+            self._make_device_resources(device)
+            self._device = device
+
+        self.source_view = source_texture.create_view()
+        self.output_view = output_texture.create_view()
+        self.bind_group = device.create_bind_group(
+            layout=self.layout,
+            entries=[
+                {"binding": 0, "resource": self.source_view},
+                {"binding": 1, "resource": self.sampler},
+                {"binding": 2, "resource": {"buffer": self.params_buffer}},
+            ],
+        )
+        self._source_texture = source_texture
+        self._output_texture = output_texture
+
+    def _make_device_resources(self, device) -> None:
+        """
+        Everything the effect needs that costs the same at any frame size. A resize keeps it,
+        so only a new device or new shader code builds it again.
+        """
+        if getattr(self, "params_buffer", None) is not None:
+            _free(self.params_buffer)
         entries = [
             {"binding": 0, "visibility": wgpu.ShaderStage.FRAGMENT,
              "texture": {"sample_type": wgpu.TextureSampleType.float}},
@@ -254,19 +284,6 @@ class ShaderPostProcessingEffect(PostProcessingEffect):
             address_mode_u=wgpu.AddressMode.clamp_to_edge,
             address_mode_v=wgpu.AddressMode.clamp_to_edge,
         )
-        self.source_view = source_texture.create_view()
-        self.output_view = output_texture.create_view()
-        self.bind_group = device.create_bind_group(
-            layout=self.layout,
-            entries=[
-                {"binding": 0, "resource": self.source_view},
-                {"binding": 1, "resource": self.sampler},
-                {"binding": 2, "resource": {"buffer": self.params_buffer}},
-            ],
-        )
-        self._device = device
-        self._source_texture = source_texture
-        self._output_texture = output_texture
 
     def apply(self, camera, source_texture, output_texture) -> None:
         self._ensure_resources(camera, source_texture, output_texture)
@@ -290,21 +307,57 @@ class Bloom(PostProcessingEffect):
         self.threshold = float(np.clip(threshold, 0.0, 0.999))
         self.radius = max(0.1, float(radius))
         self.resolution_scale = max(1, int(resolution_scale))
+        self._device = None
         self._size: tuple[int, int] | None = None
         self._source_texture = None
         self._output_texture = None
+        self.bright_texture = None
+        self.blur_texture = None
 
     def _ensure_resources(self, camera, source_texture, output_texture) -> None:
         width, height = camera.pixel_shape
         size = (width, height)
         if (
-            self._size == size
+            self._device is camera.gpu.device
+            and self._size == size
             and self._source_texture is source_texture
             and self._output_texture is output_texture
         ):
             return
 
         device = camera.gpu.device
+        if self._device is not device:
+            self._make_device_resources(device)
+            self._device = device
+
+        if self._size != size:
+            self._make_textures(device, width, height)
+            self._size = size
+
+        self.source_view = source_texture.create_view()
+        self.output_view = output_texture.create_view()
+        self.bright_group = self._single_texture_group(
+            device, self.source_view, self.bright_params,
+        )
+        self.blur_group = self._single_texture_group(
+            device, self.bright_view, self.blur_params,
+        )
+        self.composite_group = device.create_bind_group(
+            layout=self.composite_layout,
+            entries=[
+                {"binding": 0, "resource": self.source_view},
+                {"binding": 1, "resource": self.blur_view},
+                {"binding": 2, "resource": self.sampler},
+                {"binding": 3, "resource": {"buffer": self.composite_params}},
+            ],
+        )
+        self._source_texture = source_texture
+        self._output_texture = output_texture
+
+    def _make_textures(self, device, width, height) -> None:
+        """The two textures the blur chain needs, made again at a new frame size"""
+        _free(self.bright_texture)
+        _free(self.blur_texture)
         bloom_size = (
             max(1, width // self.resolution_scale),
             max(1, height // self.resolution_scale),
@@ -318,15 +371,20 @@ class Bloom(PostProcessingEffect):
         )
         self.bright_view = self.bright_texture.create_view()
         self.blur_view = self.blur_texture.create_view()
-        self.source_view = source_texture.create_view()
-        self.output_view = output_texture.create_view()
+
+    def _make_device_resources(self, device) -> None:
+        """
+        Everything bloom needs that costs the same at any frame size. A resize keeps it, so
+        only a new device builds it again.
+        """
+        for name in ("bright_params", "blur_params", "composite_params"):
+            _free(getattr(self, name, None))
         self.sampler = device.create_sampler(
             mag_filter=wgpu.FilterMode.linear,
             min_filter=wgpu.FilterMode.linear,
             address_mode_u=wgpu.AddressMode.clamp_to_edge,
             address_mode_v=wgpu.AddressMode.clamp_to_edge,
         )
-
         self.bright_params = _uniform_buffer(device)
         self.blur_params = _uniform_buffer(device)
         self.composite_params = _uniform_buffer(device)
@@ -353,25 +411,8 @@ class Bloom(PostProcessingEffect):
         self.bright_pipeline = _make_pipeline(device, _BRIGHT_SHADER, self.single_texture_layout)
         self.blur_pipeline = _make_pipeline(device, _BLUR_SHADER, self.single_texture_layout)
         self.composite_pipeline = _make_pipeline(device, _COMPOSITE_SHADER, self.composite_layout)
-
-        self.bright_group = self._single_texture_group(
-            device, self.source_view, self.bright_params,
-        )
-        self.blur_group = self._single_texture_group(
-            device, self.bright_view, self.blur_params,
-        )
-        self.composite_group = device.create_bind_group(
-            layout=self.composite_layout,
-            entries=[
-                {"binding": 0, "resource": self.source_view},
-                {"binding": 1, "resource": self.blur_view},
-                {"binding": 2, "resource": self.sampler},
-                {"binding": 3, "resource": {"buffer": self.composite_params}},
-            ],
-        )
-        self._size = size
-        self._source_texture = source_texture
-        self._output_texture = output_texture
+        # A new device means the old textures belong to the old one
+        self._size = None
 
     def _single_texture_group(self, device, texture_view, params):
         return device.create_bind_group(

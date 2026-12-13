@@ -15,17 +15,6 @@ output or crash, the second the ones that cost time.
 
 ## 1. Correctness bugs
 
-### B-10 — Shader modules and pipelines accumulate across reloads
-**File:** `manimlib/renderer/gpu.py` (`modules`, `pipelines`, `layouts`, `samplers`),
-`manimlib/renderer/renderer.py` (`materials`)
-**Problem:** `Gpu.module` is keyed on the whole generated shader source, which includes
-the style snippet. Every reload that changes a snippet string builds a new module and a
-new pipeline, and both stay on the device forever. A long editing session leaks GPU
-objects and memory, one set per edit.
-**Fix:** keep a cache generation alongside the reload generation, and rebuild the caches
-when it changes (they are cheap to rebuild compared with a reload).
-**Size:** M.
-
 ### B-11 — Two styles on one mobject share one parameter block
 **File:** `manimlib/mobject/style.py`, `ShaderStyle.apply_to_vmobject`
 **Problem:** every style writes `style_params` on the mobject (`set_uniform(...,
@@ -43,17 +32,6 @@ to 64 MB of frames) until the process exits. Reloading a scene that uses video k
 old handles, and on Windows a file stays locked.
 **Fix:** key the cache weakly, close containers that no mobject holds any more, and clear
 the cache on reload with the texture caches.
-**Size:** M.
-
-### B-15 — `Posterize` and other effects rebuild textures without freeing the old ones
-**File:** `manimlib/renderer/postprocess.py`, `Bloom._ensure_resources` and
-`ShaderPostProcessingEffect._ensure_resources`
-**Problem:** a resize (every window resize, and every switch to output resolution) makes
-new bloom textures, views, samplers, layouts and pipelines, and drops the old ones on the
-floor. Freed only when Python collects them, so a long resize session holds several frames
-of full-size textures.
-**Fix:** call `destroy()` on the old textures before replacing them, and reuse the sampler
-and layouts across sizes.
 **Size:** M.
 
 ---
@@ -304,7 +282,7 @@ error from a generated shader with no line number to point at.
 
 ## Suggested order
 
-1. What is left of the correctness bugs: B-15, B-13, B-10, B-11, in that order.
+1. What is left of the correctness bugs: B-13, B-11, in that order.
 2. The frame-time work, measured first: P-03, P-04, P-05, P-06.
 3. P-01 and P-02 last: both are real, both are larger, and both change behaviour a user
    can see (hatch density, snapshot granularity).
