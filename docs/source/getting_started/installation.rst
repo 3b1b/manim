@@ -45,8 +45,8 @@ Directly
 
 .. code-block:: sh
 
-   # Install phanim from PyPI, once it is published there
-   pip install phanim
+   # Install phanimgl from PyPI, once it is published there
+   pip install phanimgl
 
    # Try it out
    phanim

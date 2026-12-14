@@ -48,6 +48,23 @@ These styles can modify the fill and stroke vector paths of objects, and even ap
 ## Should I use this? Are you going to maintain this?
 I have just started with this and have no idea how much I will use it nor whether or not I will keep developing this fork. You should not use this expecting any updates or any form of guarantee your code will work. This is also very much unstable (specially the timeline seeking often leads to glitches). I published this repository in the case someone can find any use to it, but I reserve the right to just not touch the repo again if I don't have the time or don't feel like it.
 
+## Installing
+Phanim needs Python 3.12 or newer.
+```sh
+pip install phanimgl
+```
+This gives you two commands: `phanim` and `phanim-render`.
+
+The package is an alpha, so add `--pre` if you have already installed a stable release:
+```sh
+pip install --pre phanimgl
+```
+
+Typst objects need one more package. Install the `typst` extra:
+```sh
+pip install "phanimgl[typst]"
+```
+
 ## On AI
 Most modifications on this fork have been written by AI. My main input has been asking for features, making the example scenes, and having a mild understanding of how Manim and graphics works. I didn't write that much code. I'm generally against vibe coding because it produces bad code that you don't understand. However, unlike most of my projects that I do for fun and therefore code them myself, I made this project out of the necessity to achieve the kind of visuals I'd like for my videos without losing as much time, because I'm busy studying and I don't have much free time. The style I aim for is not possible or reasonable in stock Manim, and I instead use blender, which has a slow workflow for algebraic deductions animations and for animating objects appearing and disappearing. For that reason, spending much time developing this would defeat its whole purpose of saving me time, and so this is mostly vibecoded over the ManimGL repo, albeit with revisions on changes and testing the results on hand-made scenes.
 

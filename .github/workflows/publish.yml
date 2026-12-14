@@ -48,7 +48,7 @@ jobs:
     #     UV_PUBLISH_TOKEN: ${{ secrets.UV_PUBLISH_TOKEN }}
     environment:
       name: pypi
-      url: https://pypi.org/p/phanim
+      url: https://pypi.org/p/phanimgl
     permissions:
       contents: read
       id-token: write

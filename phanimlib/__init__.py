@@ -4,7 +4,7 @@ except ImportError:  # For Python <3.8 fallback
     from importlib_metadata import version, PackageNotFoundError  # type: ignore
 
 try:
-    __version__ = version("phanim")
+    __version__ = version("phanimgl")
 except PackageNotFoundError:
     __version__ = "unknown"
 
