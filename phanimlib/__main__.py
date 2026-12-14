@@ -123,7 +123,7 @@ def main():
     Main entry point for Phanim.
     """
     print(f"Phanim \033[32mv{__version__}\033[0m")
-    print(f"Shotout to ManimGL and its creator \033[31m@3b1b\033[0m")
+    print(f"Shoutout to ManimGL and its creator \033[31m@3b1b\033[0m")
 
     args = parse_cli()
     if args.version and args.file is None:

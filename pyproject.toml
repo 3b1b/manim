@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "phanim"
-version = "1.7.2"
-authors = [{ name = "Grant Sanderson", email = "grant@3blue1brown.com" }]
-description = "Animation engine for explanatory math videos"
+version = "0.1.0"
+authors = [{ name = "JXQU3"}]
+description = "Animation engine for explanatory math and physics videos"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"

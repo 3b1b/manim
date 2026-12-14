@@ -1,7 +1,7 @@
 ![style showcase](logo/phanimlogo.png)
 
 # Phanim
-Phanim is a fork of Manim with a few changes to make cooler physics animations (hence the name).
+Phanim is a fork of Grant Sanderson's Manim with a few changes to make cooler physics animations (hence the name).
 Features over Manim:
 - Timeline
 - Hot reloading on file save
