@@ -261,6 +261,7 @@ with the Python-side bind groups.
 | `tests/test_sounds.py` | Sound utility and playback checks. |
 | `tests/test_space_ops.py` | 3D and vector math checks. |
 | `tests/test_coordinate_systems.py` | Coordinate-system behavior checks. |
+| `tests/test_field_lines.py` | `FieldLines` integration, bounds, determinism and style checks. |
 | `tests/scenes.py` | Scene fixtures used by development checks. |
 | `tests/preview_window.py` | Preview-window diagnostic. |
 | `tests/render_compare.py` | Render comparison helper. |

@@ -930,6 +930,38 @@ class VertexShaderStyleExample(ThreeDScene):
         self.frame.add_ambient_rotation(0.2)
         self.wait(8)
 
+class FieldLinesExample(Scene):
+    """Draw the field lines of an electric dipole, colored by field strength."""
+    def construct(self):
+        self.add(SpaceSkybox())
+        axes = Axes(x_range=(-6, 6, 1), y_range=(-4, 4, 1))
+
+        def dipole(coords):
+            x = coords[:, 0] - 1.5
+            y = coords[:, 1]
+            x2 = coords[:, 0] + 1.5
+            # The small term keeps the field finite on the two charges
+            r1 = np.hypot(x, y) ** 3 + 1e-6
+            r2 = np.hypot(x2, y) ** 3 + 1e-6
+            return np.stack([
+                x / r1 - x2 / r2,
+                y / r1 - y / r2,
+            ], axis=-1)
+
+        field_lines = FieldLines(
+            dipole,
+            axes,
+            density=1.0,
+            color_by_magnitude=True,
+            arrow_spacing=1.5,
+            stroke_width=2.0,
+        )
+
+        self.add(axes)
+        self.play(ShowCreation(field_lines), run_time=1)
+        self.wait(2)
+
+
 class Blank(ThreeDScene):
     """Blank scene"""
     def construct(self):

@@ -70,12 +70,13 @@ dependency group, and no test job in CI.
 uv run python -m unittest discover -s tests
 ```
 
-15 tests, about 7 seconds, no GPU and no window needed. Sources:
+25 tests, about 7 seconds, no GPU and no window needed. Sources:
 
 - `tests/test_timeline.py`
 - `tests/test_sounds.py`
 - `tests/test_space_ops.py`
 - `tests/test_coordinate_systems.py`
+- `tests/test_field_lines.py`
 
 Other files in `tests/` are manual checks: `preview_window.py`,
 `render_compare.py`, `readback.py`, `bounding_box.py`, `surface_order.py`.

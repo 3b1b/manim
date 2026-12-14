@@ -240,6 +240,63 @@ Use `ColoredPencilShowcase` to preview both crosshatched and single-direction fi
 uv run phanim example_scenes.py ColoredPencilShowcase
 ```
 
+## Field lines
+
+`FieldLines` draws curves that follow a vector field, so you can see where a
+particle would go. It uses its own RK4 solver and a fixed step, so the same scene
+always gives the same curves. Timeline seeking and repeated renders stay equal.
+
+The field takes coordinates in the coordinate system, like `VectorField`:
+
+```python
+import numpy as np
+from phanimlib import *
+
+class DipoleFieldScene(Scene):
+    def construct(self):
+        axes = Axes(x_range=(-6, 6, 1), y_range=(-4, 4, 1))
+        self.add(axes)
+
+        def dipole(coords):
+            x = coords[:, 0] - 1
+            y = coords[:, 1]
+            x2 = coords[:, 0] + 1
+            r1 = np.hypot(x, y) ** 3
+            r2 = np.hypot(x2, y) ** 3
+            return np.stack([
+                x / r1 - x2 / r2,
+                y / r1 - y / r2,
+            ], axis=-1)
+
+        self.play(ShowCreation(FieldLines(
+            dipole,
+            axes,
+            density=1.0,
+            color_by_magnitude=True,
+            arrow_spacing=1.5,
+        )))
+```
+
+Main options:
+
+- `seeds` gives the start points as coordinates, one row per curve. Without it,
+  a grid over the coordinate ranges is used at `density`.
+- `seed_filter` keeps a part of the grid. It takes the coordinates and returns
+  a bool mask.
+- `step_size` is the length of one step in frame units. Smaller values are more
+  accurate and slower. `max_steps` caps the work per curve.
+- `max_length` caps the arc length of each curve.
+- `min_magnitude_ratio` stops a curve where the field is weak, for example at a
+  point charge.
+- `bidirectional` moves backwards from the seed too, so the curve crosses it.
+- `arrow_spacing` adds small arrows along each curve to show the direction.
+  `None` draws none.
+- `color_by_magnitude` colors a curve by the field strength, with
+  `magnitude_range` and `color_map`. Turn it off to use `stroke_color`.
+
+A curve stops at the edge of the coordinate ranges, so give the system ranges
+that are large enough for the picture you want.
+
 ## Preview and hot reload
 
 Start a scene without `-w` to open the interactive preview:

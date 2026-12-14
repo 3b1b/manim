@@ -30,3 +30,6 @@ Would require a whole new module, but could make the library more appealing (rig
 
 [ ] ImplicitSurface mobject (marching cubes on f(x, y, z) = 0, cached and animated). Gives math visuals like isosurfaces, torus knots and level sets in 3D. Pure math, no new dependency (numpy is there). Size M.
 [ ] Camera keyframe track for the timeline: self.camera_keyframe(2.0, phi=..., theta=...) with smooth interpolation. You said the timeline and lighting are the riskiest parts, so a feature built directly on the timeline is a strong, in-scope idea. Size M.
+
+## ToDo
+[ ] Double check performance of the new FieldLines

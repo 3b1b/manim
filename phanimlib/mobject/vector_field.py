@@ -14,6 +14,7 @@ from phanimlib.utils.bezier import interpolate
 from phanimlib.utils.bezier import inverse_interpolate
 from phanimlib.utils.color import get_colormap_list
 from phanimlib.utils.color import get_color_map
+from phanimlib.utils.color import rgb_to_color
 from phanimlib.utils.iterables import cartesian_product
 from phanimlib.utils.rate_functions import linear
 from phanimlib.utils.space_ops import get_norm
@@ -440,6 +441,353 @@ class StreamLines(VGroup):
         else:
             width = self.stroke_width
         self.set_stroke(width=width)
+
+
+class FieldLines(VGroup):
+    """Curves that follow a vector field.
+
+    Each curve starts at a seed point and moves along the field, so it shows
+    where a particle would go. The lines use a fixed step and no randomness, so
+    the same input always draws the same picture. That keeps timeline seeking
+    and repeated renders identical.
+
+    The field follows the `VectorField` convention: `func` takes an array of
+    coordinates in the coordinate system and returns an array of vectors in the
+    same units.
+
+    Parameters
+    ----------
+    func
+        Field function. Takes an array of shape `(n, dimension)` and returns
+        an array of the same shape.
+    coordinate_system
+        The system the field lives in, for example `Axes` or `ThreeDAxes`.
+        Its ranges also bound the curves.
+    density
+        Seed density when `seeds` is None.
+    seeds
+        Optional seed coordinates, one row per line.
+    seed_filter
+        Optional function that takes the seed coordinates and returns a bool
+        mask. Use it to start lines only in part of the plane.
+    step_size
+        Length of one integration step, in frame units.
+    max_steps
+        Largest number of steps in each direction. Each step costs field calls,
+        so a large value makes a scene slower.
+    max_length
+        Largest arc length of a curve, in frame units. None means no limit.
+        With `bidirectional`, this is the budget for each direction.
+    min_magnitude_ratio
+        A curve stops where the field is weaker than this fraction of the
+        strongest seed value. It stops lines that fall into a point.
+    bidirectional
+        Also integrate backwards from the seed, so the curve crosses the seed.
+    arrow_spacing
+        Distance between direction arrows, in frame units. None draws no
+        arrows.
+    """
+
+    def __init__(
+        self,
+        func: Callable[[VectArray], VectArray],
+        coordinate_system: CoordinateSystem,
+        density: float = 1.0,
+        seeds: Optional[VectArray] = None,
+        seed_filter: Optional[Callable[[VectArray], np.ndarray]] = None,
+        step_size: float = 0.05,
+        max_steps: int = 300,
+        max_length: Optional[float] = None,
+        min_magnitude_ratio: float = 1e-3,
+        bidirectional: bool = True,
+        max_points_per_line: int = 80,
+        # Style info
+        stroke_width: float = 1.5,
+        stroke_color: ManimColor = DEFAULT_MOBJECT_COLOR,
+        stroke_opacity: float = 1.0,
+        color_by_magnitude: bool = True,
+        magnitude_range: Optional[Tuple[float, float]] = None,
+        color_map: str = "3b1b_colormap",
+        taper_stroke_width: bool = False,
+        arrow_spacing: Optional[float] = None,
+        arrow_size: float = 0.15,
+        arrow_thickness: float = 1.5,
+        arrow_color: Optional[ManimColor] = None,
+        **kwargs
+    ):
+        super().__init__(**kwargs)
+        self.func = func
+        self.coordinate_system = coordinate_system
+        self.density = density
+        self.step_size = step_size
+        self.max_steps = max_steps
+        self.max_length = max_length
+        self.min_magnitude_ratio = min_magnitude_ratio
+        self.bidirectional = bidirectional
+        self.max_points_per_line = max_points_per_line
+        self.stroke_width = stroke_width
+        self.stroke_color = stroke_color
+        self.stroke_opacity = stroke_opacity
+        self.color_by_magnitude = color_by_magnitude
+        self.color_map = color_map
+        self.taper_stroke_width = taper_stroke_width
+        self.arrow_spacing = arrow_spacing
+        self.arrow_size = arrow_size
+        self.arrow_thickness = arrow_thickness
+        self.arrow_color = arrow_color
+
+        ranges = coordinate_system.get_all_ranges()
+        if len(ranges) == 0:
+            raise ValueError(
+                "FieldLines needs a coordinate system with ranges, "
+                f"but {type(coordinate_system).__name__} has none"
+            )
+        self.range_low = np.array([r[0] for r in ranges], dtype=float)
+        self.range_high = np.array([r[1] for r in ranges], dtype=float)
+        self.origin = coordinate_system.get_origin()
+
+        self.seed_coords = self.get_seed_coords(seeds, seed_filter)
+        self.seed_points = self.coords_to_points(self.seed_coords)
+
+        speeds = self.field_speeds(self.seed_points)
+        max_speed = float(np.max(speeds)) if len(speeds) > 0 else 0.0
+        self.min_magnitude = self.min_magnitude_ratio * max_speed
+
+        if magnitude_range is None:
+            self.magnitude_range = (0.0, max_speed)
+        else:
+            self.magnitude_range = magnitude_range
+
+        self.paths: list[np.ndarray] = []
+        self.magnitudes: list[np.ndarray] = []
+        self.draw_lines()
+
+    # Seed handling
+
+    def get_seed_coords(
+        self,
+        seeds: Optional[VectArray],
+        seed_filter: Optional[Callable[[VectArray], np.ndarray]],
+    ) -> np.ndarray:
+        if seeds is None:
+            coords = np.asarray(get_sample_coords(self.coordinate_system, self.density))
+        else:
+            coords = np.asarray(seeds, dtype=float)
+            if coords.ndim == 1:
+                coords = coords[np.newaxis, :]
+        if seed_filter is not None and len(coords) > 0:
+            mask = np.asarray(seed_filter(coords), dtype=bool)
+            coords = coords[mask]
+        return coords
+
+    # Field evaluation
+
+    def coords_to_points(self, coords: np.ndarray) -> np.ndarray:
+        """Convert an array of coordinates into an array of points."""
+        if len(coords) == 0:
+            return np.zeros((0, 3))
+        points = self.coordinate_system.c2p(*np.asarray(coords).T)
+        points = np.asarray(points, dtype=float)
+        if points.ndim == 1:
+            points = points[np.newaxis, :]
+        return points
+
+    def field_at_points(
+        self,
+        points: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Return unit directions, speeds and coordinates at the given points."""
+        coords = np.asarray(self.coordinate_system.p2c(points), dtype=float)
+        if coords.ndim == 1:
+            coords = coords[np.newaxis, :]
+        else:
+            coords = coords.T
+        out = np.asarray(self.func(coords), dtype=float)
+        if out.ndim == 1:
+            out = out[np.newaxis, :]
+        vectors = self.coords_to_points(out) - self.origin
+        speeds = np.linalg.norm(vectors, axis=1)
+        units = np.zeros_like(vectors)
+        np.true_divide(
+            vectors,
+            speeds[:, np.newaxis],
+            out=units,
+            where=speeds[:, np.newaxis] > 0,
+        )
+        return units, speeds, coords
+
+    def field_speeds(self, points: np.ndarray) -> np.ndarray:
+        if len(points) == 0:
+            return np.zeros(0)
+        return self.field_at_points(points)[1]
+
+    def rk4_step(self, points: np.ndarray, step: float) -> np.ndarray:
+        k1 = self.field_at_points(points)[0]
+        k2 = self.field_at_points(points + 0.5 * step * k1)[0]
+        k3 = self.field_at_points(points + 0.5 * step * k2)[0]
+        k4 = self.field_at_points(points + step * k3)[0]
+        return points + (step / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
+
+    def inside_ranges(self, coords: np.ndarray) -> np.ndarray:
+        return np.all(
+            (coords >= self.range_low - 1e-9) & (coords <= self.range_high + 1e-9),
+            axis=1,
+        )
+
+    # Integration
+
+    def integrate(self, step: float) -> tuple[list[np.ndarray], list[np.ndarray]]:
+        """Move all seeds along the field. Returns point paths and magnitudes."""
+        n_seeds = len(self.seed_points)
+        points = self.seed_points.copy()
+        # Copy the seeds: the batch below is changed in place
+        paths = [[point.copy()] for point in points]
+        magnitudes = [[speed] for speed in self.field_speeds(points)]
+        if n_seeds == 0:
+            return [], []
+
+        active = np.array([
+            speed > self.min_magnitude for speed in self.field_speeds(points)
+        ])
+        lengths = np.zeros(n_seeds)
+
+        for _ in range(self.max_steps):
+            if not active.any():
+                break
+            new_points = self.rk4_step(points, step)
+            _, speeds, coords = self.field_at_points(new_points)
+            keep = active & self.inside_ranges(coords) & (speeds > self.min_magnitude)
+            if self.max_length is not None:
+                keep &= lengths + abs(step) <= self.max_length + 1e-12
+            for index in np.nonzero(keep)[0]:
+                paths[index].append(new_points[index])
+                magnitudes[index].append(speeds[index])
+            lengths[keep] += abs(step)
+            points[keep] = new_points[keep]
+            active = keep
+
+        return (
+            [np.array(path) for path in paths],
+            [np.array(values) for values in magnitudes],
+        )
+
+    def line_paths(self) -> tuple[list[np.ndarray], list[np.ndarray]]:
+        forward_paths, forward_magnitudes = self.integrate(abs(self.step_size))
+        if not self.bidirectional:
+            return forward_paths, forward_magnitudes
+
+        step = -abs(self.step_size)
+        back_paths, back_magnitudes = self.integrate(step)
+        paths, magnitudes = [], []
+        for forward, forward_values, back, back_values in zip(
+            forward_paths, forward_magnitudes, back_paths, back_magnitudes
+        ):
+            # The seed point is the first point of both runs, so drop one copy
+            path = np.vstack([back[::-1][:-1], forward]) if len(back) > 1 else forward
+            values = np.concatenate([back_values[::-1][:-1], forward_values])
+            if len(path) > 1:
+                paths.append(path)
+                magnitudes.append(values)
+        return paths, magnitudes
+
+    def draw_lines(self) -> None:
+        paths, magnitudes = self.line_paths()
+        self.lines = VGroup()
+        self.arrows = VGroup()
+
+        if self.color_by_magnitude and paths:
+            values_to_rgbs = get_vectorized_rgb_gradient_function(
+                *self.magnitude_range, self.color_map,
+            )
+        else:
+            values_to_rgbs = None
+
+        for path, values in zip(paths, magnitudes):
+            points, kept_values = self.decimate(path, values)
+            line = VMobject()
+            line.set_points_smoothly(points)
+            if values_to_rgbs is not None:
+                # Smoothing adds points, so resample the values onto the drawn points
+                n_points = len(line.get_points())
+                resampled = np.interp(
+                    np.linspace(0.0, 1.0, n_points),
+                    np.linspace(0.0, 1.0, len(kept_values)),
+                    kept_values,
+                )
+                rgbs = values_to_rgbs(resampled)
+                rgbas = np.zeros((n_points, 4))
+                rgbas[:, :3] = rgbs
+                rgbas[:, 3] = self.stroke_opacity
+                line.set_rgba_array(rgbas, "stroke_rgba")
+            self.lines.add(line)
+            if self.arrow_spacing is not None:
+                self.add_arrows(line, path, values, values_to_rgbs)
+
+        if values_to_rgbs is None:
+            self.lines.set_stroke(
+                self.stroke_color,
+                width=self.stroke_width,
+                opacity=self.stroke_opacity,
+            )
+        if self.taper_stroke_width:
+            self.lines.set_stroke(width=[0, self.stroke_width, 0])
+        else:
+            self.lines.set_stroke(width=self.stroke_width)
+
+        self.paths = paths
+        self.magnitudes = magnitudes
+        self.add(self.lines)
+        if len(self.arrows) > 0:
+            self.add(self.arrows)
+
+    def decimate(
+        self,
+        path: np.ndarray,
+        values: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Keep at most `max_points_per_line` points of a path."""
+        limit = max(2, self.max_points_per_line)
+        if len(path) <= limit:
+            return path, values
+        indices = np.linspace(0, len(path) - 1, limit).astype(int)
+        return path[indices], values[indices]
+
+    def add_arrows(
+        self,
+        line: VMobject,
+        path: np.ndarray,
+        values: np.ndarray,
+        values_to_rgbs: Optional[Callable],
+    ) -> None:
+        from phanimlib.mobject.geometry import Arrow
+
+        segments = np.linalg.norm(np.diff(path, axis=0), axis=1)
+        arc = np.concatenate([[0.0], np.cumsum(segments)])
+        total = arc[-1]
+        spacing = self.arrow_spacing
+        if total < 1e-9 or spacing is None or spacing <= 0:
+            return
+
+        for distance in np.arange(0.5 * spacing, total, spacing):
+            index = int(np.searchsorted(arc, distance))
+            index = min(max(index, 1), len(path) - 1)
+            direction = path[index] - path[index - 1]
+            norm = np.linalg.norm(direction)
+            if norm < 1e-9:
+                continue
+            direction = direction / norm
+            half = 0.5 * self.arrow_size * direction
+            if values_to_rgbs is not None:
+                color = rgb_to_color(values_to_rgbs(np.array([values[index]]))[0])
+            else:
+                color = self.arrow_color or self.stroke_color
+            self.arrows.add(Arrow(
+                path[index] - half,
+                path[index] + half,
+                buff=0,
+                fill_color=color,
+                thickness=self.arrow_thickness,
+            ))
 
 
 class AnimatedStreamLines(VGroup):
