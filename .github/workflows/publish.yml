@@ -2,36 +2,65 @@ name: Upload Python Package
 
 on:
   release:
-    types: [created]
+    types: [published]
+
+permissions:
+  contents: read
 
 jobs:
-  deploy:
+  build:
+    name: Build sdist and wheel
     runs-on: ubuntu-latest
-
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["py37", "py38", "py39", "py310"]
 
     steps:
     - uses: actions/checkout@v6
 
-    - name: Set up Python
-      uses: actions/setup-python@v6
+    # uv reads pyproject.toml and uv.lock. setup-uv publishes no floating major
+    # tag after v8, so pin a full release.
+    - name: Install uv
+      uses: astral-sh/setup-uv@v10.4.2
       with:
-        python-version: '3.8'
+        version: latest-known
+        require-checksums: true
+        python-version: "3.12"
 
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install setuptools wheel twine build
+    - name: Check that uv.lock matches pyproject.toml
+      run: uv lock --check
 
-    - name: Build wheels
-      run: python setup.py bdist_wheel --python-tag ${{ matrix.python }}
+    - name: Build sdist and wheel
+      run: uv build
 
-    - name: Upload wheels
-      env:
-        TWINE_USERNAME: ${{ secrets.PYPI_USERNAME }}
-        TWINE_PASSWORD: ${{ secrets.PYPI_PASSWORD }}
-      run: |
-        twine upload dist/*
+    - uses: actions/upload-artifact@v7
+      with:
+        name: dist
+        path: dist/
+        if-no-files-found: error
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+
+    # Trusted publishing: PyPI no longer accepts a username and password.
+    # Set the publisher on PyPI with workflow "publish.yml" and environment "pypi".
+    # For a token instead, add UV_PUBLISH_TOKEN here and write:
+    #   env:
+    #     UV_PUBLISH_TOKEN: ${{ secrets.UV_PUBLISH_TOKEN }}
+    environment:
+      name: pypi
+      url: https://pypi.org/p/manimgl
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: dist
+        path: dist/
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v10.4.2
+
+    - name: Publish to PyPI
+      run: uv publish

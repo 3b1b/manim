@@ -178,7 +178,7 @@ the other stops playing).
 **Problem:** `self.canvas._window` and `self.canvas._process_events()` are private, and
 `RenderCanvas` also has `force_draw` / `get_context("wgpu")` in a fast-moving API. A
 rendercanvas update can break the preview with an `AttributeError` inside a frame.
-**Fix:** pin the dependency in `setup.cfg`, and put the two private uses behind a small
+**Fix:** pin the dependency in `pyproject.toml`, and put the two private uses behind a small
 compatibility layer with a version check.
 **Size:** S.
 

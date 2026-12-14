@@ -48,14 +48,13 @@ surfaces inside `construct()` can briefly delay preview generation.
 | File or directory | Purpose |
 | --- | --- |
 | `README.md` | Upstream project overview and introductory notes. |
-| `USAGE.md` | This fork's local installation, `uv`, preview, render, audio, and Typst instructions. |
+| `USAGE.md` | This fork's installation with `uv`, preview, render, audio, and Typst instructions. |
 | `STRUCTURE.md` | This architecture and file reference. |
 | `example_scenes.py` | Example scenes for the fork's Manim objects and added features. Use it as a working API reference. |
 | `test.py` | Live preview showcase scenes for style modifiers, including `StyleShowcase` and `ColoredPencilShowcase`. |
-| `setup.py` | Delegates package setup to setuptools. |
-| `setup.cfg` | Package metadata, supported Python versions, dependencies, optional Typst extra, and console entry points. |
-| `pyproject.toml` | Build backend configuration for setuptools. |
-| `requirements.txt` | Dependency list for direct environment installation. |
+| `pyproject.toml` | Project metadata, Python version floor, dependencies (with the optional Typst extra), console entry points, package data, and build backend configuration. |
+| `uv.lock` | Exact versions of every dependency, for all platforms and Python versions in the supported range. Made by `uv lock`. Commit it. |
+| `.python-version` | The Python version that `uv` uses for this project. |
 | `MANIFEST.in` | Includes the `manimlib` package files in source distributions. |
 | `LICENSE.md` | Project license. |
 | `logo/` | Logo-generation script and logo images used by project materials. |

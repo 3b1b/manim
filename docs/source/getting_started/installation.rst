@@ -1,7 +1,7 @@
 Installation
 ============
 
-Manim runs on Python 3.10 or higher.
+Manim runs on Python 3.12 or higher.
 
 System requirements are:
 
@@ -51,24 +51,36 @@ Directly
    # Try it out
    manimgl
 
-If you want to hack on manimlib itself, clone this repository and in
-that directory execute:
+
+From this checkout
+------------------
+
+This repository is a Python project. Its metadata and dependencies live in
+``pyproject.toml``, and the exact versions live in ``uv.lock``. `uv
+<https://docs.astral.sh/uv/>`__ reads both files and builds the environment for
+you. It needs Python 3.12 or newer, and ``uv`` can download that Python for you.
 
 .. code-block:: sh
 
-   # Install python requirements
-   pip install -e .
+   # Make .venv and install this checkout in editable mode
+   uv sync
 
    # Try it out
-   manimgl example_scenes.py OpeningManimExample
+   uv run manimgl example_scenes.py OpeningManimExample
    # or
-   manim-render example_scenes.py OpeningManimExample
+   uv run manim-render example_scenes.py OpeningManimExample
+
+Add ``--extra typst`` to ``uv sync`` to install the optional Typst support.
+
+The same commands work on Windows, macOS and Linux. With pip, in an environment
+that has Python 3.12, ``pip install -e .`` installs the checkout in editable
+mode too.
 
 If you run the above command and no error message appears,
 then you have successfully installed all the environments required by manim.
 
-Directly (Windows)
-------------------
+From this checkout (Windows)
+----------------------------
 
 1. `Install
    FFmpeg <https://www.wikihow.com/Install-FFmpeg-on-Windows>`__, and make sure that its path is in the PATH environment variable.
@@ -80,8 +92,8 @@ Directly (Windows)
 
    git clone https://github.com/3b1b/manim.git
    cd manim
-   pip install -e .
-   manimgl example_scenes.py OpeningManimExample
+   uv sync
+   uv run manimgl example_scenes.py OpeningManimExample
 
 For Anaconda
 ------------
@@ -93,6 +105,6 @@ For Anaconda
 
    git clone https://github.com/3b1b/manim.git
    cd manim
-   conda create -n manim python=3.10
+   conda create -n manim python=3.12
    conda activate manim
    pip install -e .

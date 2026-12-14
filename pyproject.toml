@@ -1,2 +1,72 @@
 [build-system]
-requires = ["setuptools", "wheel"]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "manimgl"
+version = "1.7.2"
+authors = [{ name = "Grant Sanderson", email = "grant@3blue1brown.com" }]
+description = "Animation engine for explanatory math videos"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Multimedia :: Video",
+    "Topic :: Multimedia :: Graphics",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3 :: Only",
+    "Natural Language :: English",
+]
+dependencies = [
+    "addict",
+    "appdirs",
+    "av",
+    "colour",
+    "diskcache",
+    "ipython>=8.18.0",
+    "isosurfaces",
+    "fonttools",
+    "glfw",
+    "manimpango>=0.6.0",
+    "matplotlib",
+    "numpy",
+    "pillow",
+    "pygments",
+    "pyperclip",
+    "pywavefront",
+    "pyyaml",
+    "rendercanvas",
+    "rich",
+    "scipy",
+    "sounddevice",
+    "skia-pathops",
+    "svgelements>=1.8.1",
+    "sympy",
+    "trimesh",
+    "tqdm",
+    "validators",
+    "wgpu",
+]
+
+[project.optional-dependencies]
+typst = ["typst>=0.14"]
+
+[project.scripts]
+manimgl = "manimlib.__main__:main"
+manim-render = "manimlib.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/3b1b/manim"
+"Bug Tracker" = "https://github.com/3b1b/manim/issues"
+Documentation = "https://3b1b.github.io/manim/"
+"Source Code" = "https://github.com/3b1b/manim"
+
+[tool.setuptools.packages.find]
+include = ["manimlib*"]
+
+[tool.setuptools.package-data]
+manimlib = ["*.yml", "shaders/*.wgsl", "shaders/inserts/*.wgsl"]

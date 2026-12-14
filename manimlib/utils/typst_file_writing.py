@@ -18,7 +18,7 @@ def _get_typst_module():
     except ImportError as err:
         raise ImportError(
             "Typst support requires the optional 'typst' package. Install it with "
-            "`uv pip install -e '.[typst]'` (or `uv pip install typst`)."
+            "`uv sync --extra typst` (or `uv pip install typst`)."
         ) from err
     return typst
 

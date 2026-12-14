@@ -1,6 +1,6 @@
 # Using this ManimGL fork
 
-This repository is a local, editable installation of ManimGL. It requires Python 3.10 or newer. The examples below use Python 3.12.
+This repository is a local, editable installation of ManimGL. It requires Python 3.12 or newer.
 
 ## System requirements
 
@@ -10,49 +10,35 @@ This repository is a local, editable installation of ManimGL. It requires Python
 - Linux users need Pango and its development headers for text rendering (for Debian or Ubuntu: `sudo apt install ffmpeg libpango1.0-dev`).
 - The interactive preview needs a working graphics driver. Timeline audio playback uses the system's default audio output device.
 
-## Install this checkout with `uv`
+## Install
 
-Install [`uv`](https://docs.astral.sh/uv/getting-started/installation/) if it is not already available. From the repository directory, create a virtual environment and install this checkout in editable mode. Editable mode means changes to this checkout are used directly by the environment.
+This is a Python project. Its metadata and dependencies live in `pyproject.toml`, and the exact versions live in `uv.lock`. [`uv`](https://docs.astral.sh/uv/getting-started/installation/) reads both files and builds the environment for you. It needs Python 3.12 or newer, and `uv` can download that Python for you.
 
-### Windows PowerShell
-
-```powershell
-uv python install 3.12
-uv venv --python 3.12
-uv pip install --python .venv\Scripts\python.exe -e .
-```
-
-To enable Typst as well, install the optional extra instead:
-
-```powershell
-uv pip install --python .venv\Scripts\python.exe -e ".[typst]"
-```
-
-Run ManimGL through that environment:
-
-```powershell
-uv run --no-project --python .venv\Scripts\python.exe -m manimlib example_scenes.py OpeningManimExample
-```
-
-### macOS and Linux
+From the repository directory, run one command:
 
 ```sh
-uv python install 3.12
-uv venv --python 3.12
-uv pip install --python .venv/bin/python -e .
+uv sync
 ```
 
-To enable Typst as well, install the optional extra instead:
+This makes `.venv`, installs the dependencies at the versions in `uv.lock`, and installs this checkout in editable mode. Editable mode means changes to this checkout are used directly by the environment.
+
+To enable Typst as well, add the optional extra:
 
 ```sh
-uv pip install --python .venv/bin/python -e '.[typst]'
+uv sync --extra typst
 ```
 
-Run ManimGL through that environment:
+Run ManimGL through the project environment:
 
 ```sh
-uv run --no-project --python .venv/bin/python -m manimlib example_scenes.py OpeningManimExample
+uv run manimgl example_scenes.py OpeningManimExample
 ```
+
+`uv run manimgl` works the same on Windows, macOS and Linux. `uv run python -m manimlib ...` also works.
+
+To add a package, run `uv add <name>`. It writes the requirement to `pyproject.toml` and updates `uv.lock`. Use `uv remove <name>` to take a package out again.
+
+`pip` works too. In an environment with Python 3.12, run `pip install -e .`.
 
 You can replace `example_scenes.py OpeningManimExample` with the path to your scene file and the scene class name. To see all command-line options, add `--help`.
 
@@ -111,7 +97,7 @@ self.add(ProceduralSkybox(gradient_shader))
 shader. `SpaceSkyboxExample` demonstrates it with a planet:
 
 ```powershell
-uv run --no-project --python .venv\Scripts\python.exe -m manimlib example_scenes.py SpaceSkyboxExample
+uv run manimgl example_scenes.py SpaceSkyboxExample
 ```
 
 ## Post-processing effects
@@ -155,7 +141,7 @@ posterize.set_levels(6)
 Run the showcase with:
 
 ```powershell
-uv run --no-project --python .venv\Scripts\python.exe -m manimlib example_scenes.py PosterizeExample
+uv run manimgl example_scenes.py PosterizeExample
 ```
 
 For multi-pass effects or custom GPU layouts, subclass `PostProcessingEffect`
@@ -236,13 +222,13 @@ waves.apply(Sphere(radius=2))
 displacement:
 
 ```powershell
-uv run --no-project --python .venv\Scripts\python.exe -m manimlib example_scenes.py VertexShaderStyleExample
+uv run manimgl example_scenes.py VertexShaderStyleExample
 ```
 
 Run the water example with:
 
 ```powershell
-uv run --no-project --python .venv\Scripts\python.exe -m manimlib example_scenes.py WaterShaderExample
+uv run manimgl example_scenes.py WaterShaderExample
 ```
 
 `self.set_theme(None)` stops the theme from applying to future objects; styling
@@ -251,7 +237,7 @@ already applied stays on those objects. Run the visual showcase with:
 Use `ColoredPencilShowcase` to preview both crosshatched and single-direction fills.
 
 ```powershell
-uv run --no-project --python .venv\Scripts\python.exe -m manimlib example_scenes.py ColoredPencilShowcase
+uv run manimgl example_scenes.py ColoredPencilShowcase
 ```
 
 ## Preview and hot reload
@@ -259,10 +245,10 @@ uv run --no-project --python .venv\Scripts\python.exe -m manimlib example_scenes
 Start a scene without `-w` to open the interactive preview:
 
 ```sh
-uv run --no-project --python .venv/bin/python -m manimlib path/to/scenes.py MyScene
+uv run manimgl path/to/scenes.py MyScene
 ```
 
-On Windows, use `.venv\Scripts\python.exe` instead of `.venv/bin/python` in the command. Saving the scene file restarts the preview. The saved code must compile; if it has a syntax error, the current preview stays open until you save a valid edit.
+Saving the scene file restarts the preview. The saved code must compile; if it has a syntax error, the current preview stays open until you save a valid edit.
 
 The preview timeline supports play/pause (`space` or `p`), rewind (`0` or `home`), left/right seek, frame step (`,` and `.`), and segment navigation (`[` and `]`). Audio added with `self.add_sound(...)` follows timeline playback and seeking.
 
@@ -271,23 +257,7 @@ The preview timeline supports play/pause (`space` or `p`), rewind (`0` or `home`
 Pass `-w` to write a movie instead of opening the preview. Quality flags such as `-l` (low) and `-m` (medium) can be added as needed.
 
 ```sh
-uv run --no-project --python .venv/bin/python -m manimlib -w path/to/scenes.py MyScene
-```
-
-Windows command:
-
-```powershell
-uv run --no-project --python .venv\Scripts\python.exe -m manimlib -w path\to\scenes.py MyScene
+uv run manimgl -w path/to/scenes.py MyScene
 ```
 
 Rendered files are written under the configured output directory (by default, `videos/`).
-
-## Install into an existing `uv` environment
-
-If you already have a virtual environment managed by `uv`, install the checkout into it with:
-
-```sh
-uv pip install --python /path/to/your/venv/bin/python -e /path/to/phanim
-```
-
-On Windows, the interpreter path is typically `C:\path\to\venv\Scripts\python.exe`. Replace `/path/to/phanim` with this repository's directory.
