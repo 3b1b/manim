@@ -54,7 +54,7 @@ Most modifications on this fork have been written by AI. My main input has been 
 ## Using phanim
 Try running the following:
 ```sh
-manimgl example_scenes.py OpeningManimExample
+phanim example_scenes.py OpeningManimExample
 ```
 This should pop up a window playing a simple scene.
 

@@ -31,10 +31,10 @@ uv sync --extra typst
 Run ManimGL through the project environment:
 
 ```sh
-uv run manimgl example_scenes.py OpeningManimExample
+uv run phanim example_scenes.py OpeningManimExample
 ```
 
-`uv run manimgl` works the same on Windows, macOS and Linux. `uv run python -m manimlib ...` also works.
+`uv run phanim` works the same on Windows, macOS and Linux. `uv run python -m phanimlib ...` also works.
 
 To add a package, run `uv add <name>`. It writes the requirement to `pyproject.toml` and updates `uv.lock`. Use `uv remove <name>` to take a package out again.
 
@@ -49,7 +49,7 @@ After installing the `typst` extra, use `Typst` for regular Typst markup and
 other mobjects:
 
 ```python
-from manimlib import *
+from phanimlib import *
 
 class TypstExample(Scene):
     def construct(self):
@@ -97,7 +97,7 @@ self.add(ProceduralSkybox(gradient_shader))
 shader. `SpaceSkyboxExample` demonstrates it with a planet:
 
 ```powershell
-uv run manimgl example_scenes.py SpaceSkyboxExample
+uv run phanim example_scenes.py SpaceSkyboxExample
 ```
 
 ## Post-processing effects
@@ -141,7 +141,7 @@ posterize.set_levels(6)
 Run the showcase with:
 
 ```powershell
-uv run manimgl example_scenes.py PosterizeExample
+uv run phanim example_scenes.py PosterizeExample
 ```
 
 For multi-pass effects or custom GPU layouts, subclass `PostProcessingEffect`
@@ -158,7 +158,7 @@ vector shapes. Apply a modifier directly to one object, or use a `Theme` to styl
 objects added to a scene while that theme is active:
 
 ```python
-from manimlib import *
+from phanimlib import *
 
 shape = Circle(color=BLUE, fill_opacity=1)
 DrawnStyle(roughness=0.02).apply(shape)
@@ -222,13 +222,13 @@ waves.apply(Sphere(radius=2))
 displacement:
 
 ```powershell
-uv run manimgl example_scenes.py VertexShaderStyleExample
+uv run phanim example_scenes.py VertexShaderStyleExample
 ```
 
 Run the water example with:
 
 ```powershell
-uv run manimgl example_scenes.py WaterShaderExample
+uv run phanim example_scenes.py WaterShaderExample
 ```
 
 `self.set_theme(None)` stops the theme from applying to future objects; styling
@@ -237,7 +237,7 @@ already applied stays on those objects. Run the visual showcase with:
 Use `ColoredPencilShowcase` to preview both crosshatched and single-direction fills.
 
 ```powershell
-uv run manimgl example_scenes.py ColoredPencilShowcase
+uv run phanim example_scenes.py ColoredPencilShowcase
 ```
 
 ## Preview and hot reload
@@ -245,7 +245,7 @@ uv run manimgl example_scenes.py ColoredPencilShowcase
 Start a scene without `-w` to open the interactive preview:
 
 ```sh
-uv run manimgl path/to/scenes.py MyScene
+uv run phanim path/to/scenes.py MyScene
 ```
 
 Saving the scene file restarts the preview. The saved code must compile; if it has a syntax error, the current preview stays open until you save a valid edit.
@@ -257,7 +257,7 @@ The preview timeline supports play/pause (`space` or `p`), rewind (`0` or `home`
 Pass `-w` to write a movie instead of opening the preview. Quality flags such as `-l` (low) and `-m` (medium) can be added as needed.
 
 ```sh
-uv run manimgl -w path/to/scenes.py MyScene
+uv run phanim -w path/to/scenes.py MyScene
 ```
 
 Rendered files are written under the configured output directory (by default, `videos/`).

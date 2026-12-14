@@ -25,7 +25,7 @@ custom_config
         :emphasize-lines: 9, 11
 
             manim/
-            ├── manimlib/
+            ├── phanimlib/
             │   ├── animation/
             │   ├── ...
             │   ├── default_config.yml
@@ -44,7 +44,7 @@ custom_config
         :emphasize-lines: 8
 
             manim/
-            ├── manimlib/
+            ├── phanimlib/
             │   ├── animation/
             │   ├── ...
             │   ├── default_config.yml
@@ -137,7 +137,7 @@ Some default configuration for the Scene class
 -------
 
 - ``template``
-    Which configuration from the manimlib/tex_template.yml file should be used
+    Which configuration from the phanimlib/tex_template.yml file should be used
     to determine the latex compiler to use, and what preamble to include for 
     rendering tex. 
 
@@ -166,7 +166,7 @@ Can be DEBUG / INFO / WARNING / ERROR / CRITICAL
 Import line that need to execute when entering interactive mode directly.
 
 
-``ignore_manimlib_modules_on_reload``
+``ignore_phanimlib_modules_on_reload``
 -------------------------------------
 
 When calling ``reload`` during the interactive mode, imported modules are

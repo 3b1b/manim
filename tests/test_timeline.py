@@ -4,14 +4,14 @@ from unittest.mock import patch
 
 import numpy as np
 
-from manimlib.animation.fading import FadeOut
-from manimlib.constants import RIGHT
-from manimlib.event_keys import Keys, Mods
-from manimlib.mobject.geometry import Square
-from manimlib.mobject.types.vectorized_mobject import VGroup
-from manimlib.mobject.value_tracker import ValueTracker
-from manimlib.scene.scene import Scene
-from manimlib.utils.rate_functions import linear
+from phanimlib.animation.fading import FadeOut
+from phanimlib.constants import RIGHT
+from phanimlib.event_keys import Keys, Mods
+from phanimlib.mobject.geometry import Square
+from phanimlib.mobject.types.vectorized_mobject import VGroup
+from phanimlib.mobject.value_tracker import ValueTracker
+from phanimlib.scene.scene import Scene
+from phanimlib.utils.rate_functions import linear
 
 
 class AnimatedDemoScene(Scene):
@@ -111,15 +111,15 @@ class TimelineTests(unittest.TestCase):
         tl.play()
 
         # Simulate elapsed wall time advancing playback to t=1.2
-        with patch("manimlib.scene.timeline.time.time", return_value=tl._play_wall_start + 1.2):
-            with patch("manimlib.scene.timeline.time.sleep"):
+        with patch("phanimlib.scene.timeline.time.time", return_value=tl._play_wall_start + 1.2):
+            with patch("phanimlib.scene.timeline.time.sleep"):
                 tl.step_interact()
         self.assertTrue(tl.is_playing)
         self.assertAlmostEqual(tl.current_time, 1.2, places=2)
 
         # Advance past end without loop -> pauses at end
-        with patch("manimlib.scene.timeline.time.time", return_value=tl._play_wall_start + 5.0):
-            with patch("manimlib.scene.timeline.time.sleep"):
+        with patch("phanimlib.scene.timeline.time.time", return_value=tl._play_wall_start + 5.0):
+            with patch("phanimlib.scene.timeline.time.sleep"):
                 tl.step_interact()
         self.assertFalse(tl.is_playing)
         self.assertEqual(tl.current_index, len(tl.frames) - 1)
@@ -127,8 +127,8 @@ class TimelineTests(unittest.TestCase):
         # With loop=True -> wraps back to start and stays playing
         tl.loop = True
         tl.play()
-        with patch("manimlib.scene.timeline.time.time", return_value=tl._play_wall_start + 5.0):
-            with patch("manimlib.scene.timeline.time.sleep"):
+        with patch("phanimlib.scene.timeline.time.time", return_value=tl._play_wall_start + 5.0):
+            with patch("phanimlib.scene.timeline.time.sleep"):
                 tl.step_interact()
         self.assertTrue(tl.is_playing)
         self.assertEqual(tl.current_index, 0)

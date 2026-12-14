@@ -9,8 +9,8 @@ from unittest.mock import patch
 import av
 import numpy as np
 
-from manimlib.scene.scene_file_writer import SceneFileWriter
-from manimlib.utils.sounds import AudioSegment
+from phanimlib.scene.scene_file_writer import SceneFileWriter
+from phanimlib.utils.sounds import AudioSegment
 
 
 def _write_wav(path: str | Path, samples: np.ndarray, frame_rate: int) -> None:

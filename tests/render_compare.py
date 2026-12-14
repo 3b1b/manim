@@ -118,7 +118,7 @@ def render(case, into: Path, quality: str, plainly: Sequence[str] = ()) -> Path 
     config = into / "lossless.yml"
     settings = "".join(f"  {name}: False\n" for name in plainly)
     config.write_text(LOSSLESS_CONFIG + (f"camera:\n{settings}" if settings else ""))
-    command = ["manimgl", str(path), scene, "-w", QUALITY_FLAGS[quality],
+    command = ["phanim", str(path), scene, "-w", QUALITY_FLAGS[quality],
                "--video_dir", str(into), "--config_file", str(config)]
     if kind == "still":
         command.append("-s")
@@ -299,8 +299,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["capture", "compare", "list"])
-    parser.add_argument("--refs", default="~/.cache/manimgl-render-refs")
-    parser.add_argument("--out", default="/tmp/manimgl-render-diffs")
+    parser.add_argument("--refs", default="~/.cache/phanim-render-refs")
+    parser.add_argument("--out", default="/tmp/phanim-render-diffs")
     parser.add_argument("--only", nargs="+", default=[])
     parser.add_argument("--tolerance", type=int, default=0)
     parser.add_argument("--quality", choices=list(QUALITY_FLAGS), default="l")

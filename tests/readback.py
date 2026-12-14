@@ -32,7 +32,7 @@ FPS = 30
 EXPECTED_FRAMES = int(RUN_TIME * FPS)
 
 SCENE = f'''
-from manimlib import *
+from phanimlib import *
 
 
 class ReadbackScene(Scene):
@@ -58,7 +58,7 @@ class ReadbackScene(Scene):
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--quality", default="l", choices=["l", "m", "hd", "uhd"])
-    parser.add_argument("--out", default="/tmp/manimgl-readback")
+    parser.add_argument("--out", default="/tmp/phanim-readback")
     args = parser.parse_args()
 
     work = Path(args.out)
@@ -75,7 +75,7 @@ def main() -> int:
 
     def render(*extra) -> None:
         subprocess.run(
-            ["manimgl", str(scene_file), "ReadbackScene", "-w", f"-{args.quality}"
+            ["phanim", str(scene_file), "ReadbackScene", "-w", f"-{args.quality}"
              if args.quality in "lm" else f"--{args.quality}",
              "--config_file", str(config), "--video_dir", str(work), *extra],
             check=True, capture_output=True, text=True,

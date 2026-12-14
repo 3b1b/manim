@@ -21,7 +21,7 @@ __pycache__/
 build/
 develop-eggs/
 dist/
-manimlib.egg-info/
+phanimlib.egg-info/
 
 downloads/
 eggs/

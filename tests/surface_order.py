@@ -22,13 +22,13 @@ import numpy as np
 from PIL import Image
 
 
-WORK = Path("/tmp/manimgl-surface-order")
+WORK = Path("/tmp/phanim-surface-order")
 # What antialiasing along a silhouette is allowed to differ by, two renders never agreeing
 # exactly about a pixel a triangle only partly covers
 TOLERANCE = 4
 
 SCENE = '''
-from manimlib import *
+from phanimlib import *
 import numpy as np
 
 
@@ -82,7 +82,7 @@ class LooseTriangles(ThreeDScene):
 
 def render(scene: str) -> tuple[np.ndarray, str]:
     result = subprocess.run(
-        ["manimgl", str(WORK / "scenes.py"), scene, "-w", "-s", "-l",
+        ["phanim", str(WORK / "scenes.py"), scene, "-w", "-s", "-l",
          "--config_file", str(WORK / "empty.yml"), "--video_dir", str(WORK)],
         check=True, capture_output=True, text=True,
     )

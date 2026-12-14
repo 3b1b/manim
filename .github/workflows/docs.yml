@@ -23,7 +23,7 @@ jobs:
         python-version: '3.12'
 
     # The docs are hand-written rst with no autodoc directives, so building
-    # them does not require manimlib or any of its runtime dependencies.
+    # them does not require phanimlib or any of its runtime dependencies.
     - name: Install sphinx
       run: pip install -r docs/requirements.txt
 

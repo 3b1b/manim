@@ -3,7 +3,7 @@ requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "manimgl"
+name = "phanim"
 version = "1.7.2"
 authors = [{ name = "Grant Sanderson", email = "grant@3blue1brown.com" }]
 description = "Animation engine for explanatory math videos"
@@ -56,8 +56,8 @@ dependencies = [
 typst = ["typst>=0.14"]
 
 [project.scripts]
-manimgl = "manimlib.__main__:main"
-manim-render = "manimlib.__main__:main"
+phanim = "phanimlib.__main__:main"
+phanim-render = "phanimlib.__main__:main"
 
 [project.urls]
 Homepage = "https://github.com/3b1b/manim"
@@ -66,7 +66,7 @@ Documentation = "https://3b1b.github.io/manim/"
 "Source Code" = "https://github.com/3b1b/manim"
 
 [tool.setuptools.packages.find]
-include = ["manimlib*"]
+include = ["phanimlib*"]
 
 [tool.setuptools.package-data]
-manimlib = ["*.yml", "shaders/*.wgsl", "shaders/inserts/*.wgsl"]
+phanimlib = ["*.yml", "shaders/*.wgsl", "shaders/inserts/*.wgsl"]

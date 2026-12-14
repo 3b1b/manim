@@ -2,14 +2,14 @@
 
 This document describes the files in this checkout and the path a scene takes
 from Python source to the preview window or a rendered video. The project is a
-ManimGL fork: most objects and animation APIs live under `manimlib/`, while
+ManimGL fork: most objects and animation APIs live under `phanimlib/`, while
 scene files such as `example_scenes.py` use that API.
 
 ## The short version
 
 - Put your animation in a Python scene file. A scene subclasses `Scene` (or
   `InteractiveScene`) and implements `construct()`.
-- `manimlib/__main__.py` starts the command line. `extract_scene.py` loads the
+- `phanimlib/__main__.py` starts the command line. `extract_scene.py` loads the
   requested Python file, finds scene classes, and runs them.
 - `scene.py` controls scene construction, animation timing, camera updates,
   preview reloads, sound placement, and final cleanup.
@@ -22,7 +22,7 @@ scene files such as `example_scenes.py` use that API.
 
 ## A scene's path through the project
 
-1. `python -m manimlib` enters `manimlib/__main__.py`.
+1. `python -m phanimlib` enters `phanimlib/__main__.py`.
 2. `config.py` reads command-line arguments and merges configuration from
    `default_config.yml`, optional `custom_config.yml`, and CLI options.
 3. `extract_scene.py` and `module_loader.py` import the requested scene file and
@@ -55,30 +55,30 @@ surfaces inside `construct()` can briefly delay preview generation.
 | `pyproject.toml` | Project metadata, Python version floor, dependencies (with the optional Typst extra), console entry points, package data, and build backend configuration. |
 | `uv.lock` | Exact versions of every dependency, for all platforms and Python versions in the supported range. Made by `uv lock`. Commit it. |
 | `.python-version` | The Python version that `uv` uses for this project. |
-| `MANIFEST.in` | Includes the `manimlib` package files in source distributions. |
+| `MANIFEST.in` | Includes the `phanimlib` package files in source distributions. |
 | `LICENSE.md` | Project license. |
 | `logo/` | Logo-generation script and logo images used by project materials. |
 | `skybox.png` | Example HDRI/equirectangular skybox image used by the example scene. |
 | `CAMBIODEORBITA.wav` | Example audio asset used by the scene examples. |
 
-### `manimlib/`: the engine package
+### `phanimlib/`: the engine package
 
 #### Package entry, configuration, and loading
 
 | File | Purpose |
 | --- | --- |
-| `manimlib/__init__.py` | Public convenience API. Re-exports common mobjects, animations, scene classes, utilities, and fork additions so scenes can use `from manimlib import *`. Add public classes here when appropriate. |
-| `manimlib/__main__.py` | Command-line entry point; runs selected scenes and coordinates preview restarts after source edits. |
-| `manimlib/config.py` | Parses CLI flags and builds the runtime configuration from defaults, local YAML, and command-line options. |
-| `manimlib/default_config.yml` | Default camera, window, scene, output, and preview settings. |
-| `manimlib/tex_templates.yml` | Named LaTeX templates and preambles used by `Tex`. |
-| `manimlib/logger.py` | Logging setup used throughout the package. |
-| `manimlib/module_loader.py` | Imports scene source files, including reload-safe loading for hot reload. |
-| `manimlib/extract_scene.py` | Finds scene classes in a loaded module, handles scene selection, and starts each selected scene. |
-| `manimlib/event_keys.py` | Key names and modifier constants used by window event handling. |
-| `manimlib/typing.py` | Shared type aliases for arrays, colors, selectors, and other engine types. |
+| `phanimlib/__init__.py` | Public convenience API. Re-exports common mobjects, animations, scene classes, utilities, and fork additions so scenes can use `from phanimlib import *`. Add public classes here when appropriate. |
+| `phanimlib/__main__.py` | Command-line entry point; runs selected scenes and coordinates preview restarts after source edits. |
+| `phanimlib/config.py` | Parses CLI flags and builds the runtime configuration from defaults, local YAML, and command-line options. |
+| `phanimlib/default_config.yml` | Default camera, window, scene, output, and preview settings. |
+| `phanimlib/tex_templates.yml` | Named LaTeX templates and preambles used by `Tex`. |
+| `phanimlib/logger.py` | Logging setup used throughout the package. |
+| `phanimlib/module_loader.py` | Imports scene source files, including reload-safe loading for hot reload. |
+| `phanimlib/extract_scene.py` | Finds scene classes in a loaded module, handles scene selection, and starts each selected scene. |
+| `phanimlib/event_keys.py` | Key names and modifier constants used by window event handling. |
+| `phanimlib/typing.py` | Shared type aliases for arrays, colors, selectors, and other engine types. |
 
-#### `manimlib/scene/`: scene lifecycle and timeline
+#### `phanimlib/scene/`: scene lifecycle and timeline
 
 | File | Purpose |
 | --- | --- |
@@ -90,7 +90,7 @@ surfaces inside `construct()` can briefly delay preview generation.
 | `scene/scene_embed.py` | Embedding scenes into other scenes and checkpoint/state support used by interactive embedding. |
 | `scene/__init__.py` | Package marker. |
 
-#### `manimlib/mobject/`: scene objects
+#### `phanimlib/mobject/`: scene objects
 
 `Mobject` is the base object. `VMobject` stores vector paths; `Group` and
 `VGroup` collect objects. Subclasses define geometry or data and expose methods
@@ -136,7 +136,7 @@ that animations and updaters can change.
 | `mobject/types/__init__.py` | Package marker. |
 | `mobject/__init__.py` | Renderer re-exports (`Gpu` and `Renderer`); despite the path, it is not the top-level mobject API. |
 
-#### `manimlib/animation/`: ways to change mobjects
+#### `phanimlib/animation/`: ways to change mobjects
 
 Most animation classes derive from `Animation`. Its lifecycle is `begin()`,
 repeated `interpolate(alpha)`, then `finish()` / cleanup. For a new animation,
@@ -159,7 +159,7 @@ implement those hooks or compose existing animations.
 | `animation/update.py` | Animations that apply update functions to mobjects. |
 | `animation/__init__.py` | Package marker. |
 
-#### `manimlib/camera/`: camera and frame capture
+#### `phanimlib/camera/`: camera and frame capture
 
 | File | Purpose |
 | --- | --- |
@@ -167,7 +167,7 @@ implement those hooks or compose existing animations.
 | `camera/camera_frame.py` | The camera's movable frame mobject and orientation/zoom state. |
 | `camera/__init__.py` | Package marker. |
 
-#### `manimlib/renderer/`: GPU drawing and post-processing
+#### `phanimlib/renderer/`: GPU drawing and post-processing
 
 | File | Purpose |
 | --- | --- |
@@ -183,7 +183,7 @@ implement those hooks or compose existing animations.
 | `renderer/postprocess.py` | Full-frame post-processing effects, including Bloom. |
 | `renderer/__init__.py` | Package marker. |
 
-#### `manimlib/shaders/`: WGSL programs
+#### `phanimlib/shaders/`: WGSL programs
 
 Shader changes often need matching Python changes in `renderer/` for bindings,
 uniforms, and pipeline setup. Keep the shader's resource declarations aligned
@@ -216,7 +216,7 @@ with the Python-side bind groups.
 | `shaders/inserts/read_data.wgsl` | Helpers for reading packed object data. |
 | `shaders/inserts/surface_mesh.wgsl` | Shared surface mesh logic. |
 
-#### `manimlib/utils/`: reusable infrastructure
+#### `phanimlib/utils/`: reusable infrastructure
 
 | File | Purpose |
 | --- | --- |
@@ -247,7 +247,7 @@ with the Python-side bind groups.
 
 | File | Purpose |
 | --- | --- |
-| `manimlib/window.py` | Window creation, canvas events, key/mouse input, frame presentation, sizing, and title bar behavior. |
+| `phanimlib/window.py` | Window creation, canvas events, key/mouse input, frame presentation, sizing, and title bar behavior. |
 | `event_handler/event_dispatcher.py` | Registers and dispatches events to listeners. |
 | `event_handler/event_listner.py` | Event-listener abstractions (the filename uses the existing spelling `listner`). |
 | `event_handler/event_type.py` | Event type identifiers. |
@@ -286,9 +286,9 @@ examples; `docs/source/_static/icon.png` is a documentation image.
 | Goal | Start in | Also check |
 | --- | --- | --- |
 | Add a scene or example | `example_scenes.py` or your own scene file | `USAGE.md` for the CLI command |
-| Add a shape/mobject | The relevant file under `manimlib/mobject/` | Export from `manimlib/__init__.py` if users should import it directly |
-| Add an animation | `manimlib/animation/` | `scene/scene.py` animation lifecycle and timeline state capture |
-| Change camera behavior | `manimlib/camera/` | `scene/scene.py`, `renderer/`, preview controls in `window.py` |
+| Add a shape/mobject | The relevant file under `phanimlib/mobject/` | Export from `phanimlib/__init__.py` if users should import it directly |
+| Add an animation | `phanimlib/animation/` | `scene/scene.py` animation lifecycle and timeline state capture |
+| Change camera behavior | `phanimlib/camera/` | `scene/scene.py`, `renderer/`, preview controls in `window.py` |
 | Add a post-processing effect | `renderer/postprocess.py` | GPU textures/pipelines and `camera.py` capture flow |
 | Change a shader | The relevant `shaders/*.wgsl` file | `renderer/shader_source.py`, `pipeline.py`, and `uniform_block.py` |
 | Change timeline playback/seeking | `scene/timeline.py` | `scene/scene.py` frame recording; `utils/sounds.py` audio sync |
@@ -308,8 +308,8 @@ examples; `docs/source/_static/icon.png` is a documentation image.
    and preserve its copy/restore behavior. For an `Animation`, make its begin,
    interpolation, and cleanup paths deterministic so recorded timeline seeks
    can reconstruct the same state.
-3. Export it from `manimlib/__init__.py` if scene authors should be able to use
-   it via `from manimlib import *`.
+3. Export it from `phanimlib/__init__.py` if scene authors should be able to use
+   it via `from phanimlib import *`.
 4. Add or update a focused check under `tests/` and a small scene example when
    the public API is user-facing.
 5. Update `USAGE.md` if the change affects installation or normal scene usage.

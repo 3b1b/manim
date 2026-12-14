@@ -12,7 +12,7 @@ Below is the directory structure of manim:
 
 .. code-block:: text
 
-    manimlib/ # manim library
+    phanimlib/ # manim library
     ├── __init__.py          
     ├── __main__.py          
     ├── default_config.yml   # Default configuration file
@@ -119,9 +119,9 @@ Inheritance structure of manim's classes
 is a pdf showed inheritance structure of manim's classes, large, 
 but basically all classes have included:
 
-.. image:: https://cdn.jsdelivr.net/gh/manim-kindergarten/CDN@master/manimgl_assets/manim_shaders_structure.png
+.. image:: https://cdn.jsdelivr.net/gh/manim-kindergarten/CDN@master/phanim_assets/manim_shaders_structure.png
 
 Manim execution process
 -----------------------
 
-.. image:: https://cdn.jsdelivr.net/gh/manim-kindergarten/CDN@master/manimgl_assets/manim_shaders_process_en.png
+.. image:: https://cdn.jsdelivr.net/gh/manim-kindergarten/CDN@master/phanim_assets/manim_shaders_process_en.png

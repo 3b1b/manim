@@ -21,7 +21,7 @@ import sys
 
 import numpy as np
 
-from manimlib import ORIGIN, PI, RIGHT, Square
+from phanimlib import ORIGIN, PI, RIGHT, Square
 
 
 def box_disagrees_with_points(mobject) -> str:

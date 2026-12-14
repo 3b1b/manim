@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 
 
-WORK = Path("/tmp/manimgl-preview-window")
+WORK = Path("/tmp/phanim-preview-window")
 # What the canvas says when there is no display to open a window on
 NO_DISPLAY = ("glfw", "GLFW", "display")
 # What a frame drawn by one device and presented on a surface belonging to another comes to
@@ -36,8 +36,8 @@ DEVICE_MISMATCH = "doesn't match Device"
 TIMEOUT = 180
 
 SCENES = '''
-from manimlib import *
-from manimlib.window import Window
+from phanimlib import *
+from phanimlib.window import Window
 
 # Whatever a draw raises is caught and logged by the canvas, so it is noted here on the way
 # past as well, there being no exit code to read it from
@@ -88,7 +88,7 @@ def run(*scenes: str) -> str:
     """
     try:
         result = subprocess.run(
-            ["manimgl", str(WORK / "scenes.py"), *scenes, "-l",
+            ["phanim", str(WORK / "scenes.py"), *scenes, "-l",
              "--config_file", str(WORK / "empty.yml")],
             capture_output=True, text=True, timeout=TIMEOUT,
         )

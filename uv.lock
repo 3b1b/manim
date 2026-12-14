@@ -512,80 +512,6 @@ wheels = [
 ]
 
 [[package]]
-name = "manimgl"
-version = "1.7.2"
-source = { editable = "." }
-dependencies = [
-    { name = "addict" },
-    { name = "appdirs" },
-    { name = "av" },
-    { name = "colour" },
-    { name = "diskcache" },
-    { name = "fonttools" },
-    { name = "glfw" },
-    { name = "ipython" },
-    { name = "isosurfaces" },
-    { name = "manimpango" },
-    { name = "matplotlib" },
-    { name = "numpy" },
-    { name = "pillow" },
-    { name = "pygments" },
-    { name = "pyperclip" },
-    { name = "pywavefront" },
-    { name = "pyyaml" },
-    { name = "rendercanvas" },
-    { name = "rich" },
-    { name = "scipy" },
-    { name = "skia-pathops" },
-    { name = "sounddevice" },
-    { name = "svgelements" },
-    { name = "sympy" },
-    { name = "tqdm" },
-    { name = "trimesh" },
-    { name = "validators" },
-    { name = "wgpu" },
-]
-
-[package.optional-dependencies]
-typst = [
-    { name = "typst" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "addict" },
-    { name = "appdirs" },
-    { name = "av" },
-    { name = "colour" },
-    { name = "diskcache" },
-    { name = "fonttools" },
-    { name = "glfw" },
-    { name = "ipython", specifier = ">=8.18.0" },
-    { name = "isosurfaces" },
-    { name = "manimpango", specifier = ">=0.6.0" },
-    { name = "matplotlib" },
-    { name = "numpy" },
-    { name = "pillow" },
-    { name = "pygments" },
-    { name = "pyperclip" },
-    { name = "pywavefront" },
-    { name = "pyyaml" },
-    { name = "rendercanvas" },
-    { name = "rich" },
-    { name = "scipy" },
-    { name = "skia-pathops" },
-    { name = "sounddevice" },
-    { name = "svgelements", specifier = ">=1.8.1" },
-    { name = "sympy" },
-    { name = "tqdm" },
-    { name = "trimesh" },
-    { name = "typst", marker = "extra == 'typst'", specifier = ">=0.14" },
-    { name = "validators" },
-    { name = "wgpu" },
-]
-provides-extras = ["typst"]
-
-[[package]]
 name = "manimpango"
 version = "0.7.1"
 source = { registry = "https://pypi.org/simple" }
@@ -814,6 +740,80 @@ sdist = { url = "https://files.pythonhosted.org/packages/42/92/cc564bf6381ff43ce
 wheels = [
     { url = "https://files.pythonhosted.org/packages/9e/c3/059298687310d527a58bb01f3b1965787ee3b40dce76752eda8b44e9a2c5/pexpect-4.9.0-py2.py3-none-any.whl", hash = "sha256:7236d1e080e4936be2dc3e326cec0af72acf9212a7e1d060210e70a47e253523", size = 63772, upload-time = "2023-11-25T06:56:14.81Z" },
 ]
+
+[[package]]
+name = "phanim"
+version = "1.7.2"
+source = { editable = "." }
+dependencies = [
+    { name = "addict" },
+    { name = "appdirs" },
+    { name = "av" },
+    { name = "colour" },
+    { name = "diskcache" },
+    { name = "fonttools" },
+    { name = "glfw" },
+    { name = "ipython" },
+    { name = "isosurfaces" },
+    { name = "manimpango" },
+    { name = "matplotlib" },
+    { name = "numpy" },
+    { name = "pillow" },
+    { name = "pygments" },
+    { name = "pyperclip" },
+    { name = "pywavefront" },
+    { name = "pyyaml" },
+    { name = "rendercanvas" },
+    { name = "rich" },
+    { name = "scipy" },
+    { name = "skia-pathops" },
+    { name = "sounddevice" },
+    { name = "svgelements" },
+    { name = "sympy" },
+    { name = "tqdm" },
+    { name = "trimesh" },
+    { name = "validators" },
+    { name = "wgpu" },
+]
+
+[package.optional-dependencies]
+typst = [
+    { name = "typst" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "addict" },
+    { name = "appdirs" },
+    { name = "av" },
+    { name = "colour" },
+    { name = "diskcache" },
+    { name = "fonttools" },
+    { name = "glfw" },
+    { name = "ipython", specifier = ">=8.18.0" },
+    { name = "isosurfaces" },
+    { name = "manimpango", specifier = ">=0.6.0" },
+    { name = "matplotlib" },
+    { name = "numpy" },
+    { name = "pillow" },
+    { name = "pygments" },
+    { name = "pyperclip" },
+    { name = "pywavefront" },
+    { name = "pyyaml" },
+    { name = "rendercanvas" },
+    { name = "rich" },
+    { name = "scipy" },
+    { name = "skia-pathops" },
+    { name = "sounddevice" },
+    { name = "svgelements", specifier = ">=1.8.1" },
+    { name = "sympy" },
+    { name = "tqdm" },
+    { name = "trimesh" },
+    { name = "typst", marker = "extra == 'typst'", specifier = ">=0.14" },
+    { name = "validators" },
+    { name = "wgpu" },
+]
+provides-extras = ["typst"]
 
 [[package]]
 name = "pillow"

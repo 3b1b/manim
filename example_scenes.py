@@ -1,11 +1,11 @@
 import numpy as np
 
-from manimlib import *
-from manimlib import camera
-from manimlib.renderer import texture
+from phanimlib import *
+from phanimlib import camera
+from phanimlib.renderer import texture
 
 # To watch one of these scenes, run the following:
-# manimgl example_scenes.py OpeningManimExample
+# phanim example_scenes.py OpeningManimExample
 # Use -s to skip to the end and just save the final frame
 # Use -w to write the animation to a file
 # Use -o to write it to a file and open it once done

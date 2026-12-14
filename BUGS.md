@@ -1,6 +1,6 @@
 # Code review: bugs, bottlenecks and structure
 
-A pass over the fork's own code: the wgpu renderer (`manimlib/renderer/`), the new
+A pass over the fork's own code: the wgpu renderer (`phanimlib/renderer/`), the new
 shaders, shader styles, fractals, Typst, video, the preview timeline and the window.
 Upstream ManimGL code was only read where the fork changes it.
 
@@ -16,7 +16,7 @@ output or crash, the second the ones that cost time.
 ## 1. Correctness bugs
 
 ### B-11 — Two styles on one mobject share one parameter block
-**File:** `manimlib/mobject/style.py`, `ShaderStyle.apply_to_vmobject`
+**File:** `phanimlib/mobject/style.py`, `ShaderStyle.apply_to_vmobject`
 **Problem:** every style writes `style_params` on the mobject (`set_uniform(...,
 style_params=self.params)`), and every snippet reads `mob.style_params`. A second style
 overwrites the first's values, and both snippets then read the second's numbers. Nothing
@@ -26,7 +26,7 @@ by style), or reject a second style on the same target with a clear error.
 **Size:** M.
 
 ### B-13 — Video sources stay open for the life of the process
-**File:** `manimlib/mobject/types/video_mobject.py`, `VideoSource._sources`
+**File:** `phanimlib/mobject/types/video_mobject.py`, `VideoSource._sources`
 **Problem:** a class-level dict keeps every `av` container (file handle, decoder, and up
 to 64 MB of frames) until the process exits. Reloading a scene that uses video keeps the
 old handles, and on Windows a file stays locked.
@@ -39,7 +39,7 @@ the cache on reload with the texture caches.
 ## 2. Performance bottlenecks
 
 ### P-01 — Colored pencil hatching is a Python loop of point-in-path tests
-**File:** `manimlib/mobject/style.py`, `ColoredPencilStyle._make_hatches`
+**File:** `phanimlib/mobject/style.py`, `ColoredPencilStyle._make_hatches`
 **Problem:** for every hatch line it samples the span at `min(spacing * 0.45, 0.025)`
 units and calls `SkiaPath.contains` for each sample from a Python generator. For a shape a
 few units wide that is thousands of calls per path, and a text object has tens of paths,
@@ -51,8 +51,8 @@ Also raise the sample step to about `spacing * 0.5` (the noise hides the coarsen
 **Size:** M.
 
 ### P-02 — Every frame is compared against a full copy of the previous frame
-**File:** `manimlib/scene/scene.py`, `SceneState.__init__` with
-`Mobject.looks_identical`; `manimlib/scene/timeline.py`, `record_frame`
+**File:** `phanimlib/scene/scene.py`, `SceneState.__init__` with
+`Mobject.looks_identical`; `phanimlib/scene/timeline.py`, `record_frame`
 **Problem:** each recorded frame compares every point and uniform of every changed mobject
 (`np.array_equal` twice per family member) and then copies every mobject that differs. For
 a preview of a long, busy scene that is both the main per-frame CPU cost and the largest
@@ -63,8 +63,8 @@ a change to how `record_frame` is called, not to `SceneState` itself.
 **Size:** L.
 
 ### P-03 — Re-gathering runs scans the whole uniform buffer several times a frame
-**File:** `manimlib/renderer/renderer.py`, `Renderer.compare_uniforms` / `group`;
-`manimlib/renderer/shared_buffer.py`, `matching_claims`
+**File:** `phanimlib/renderer/renderer.py`, `Renderer.compare_uniforms` / `group`;
+`phanimlib/renderer/shared_buffer.py`, `matching_claims`
 **Problem:** whenever any mobject's uniforms changed, the whole used part of each uniform
 buffer is reshaped and compared element by element, then every drawing is re-batched with
 `batch_by_comparison`. A pure movement or camera move does not trigger it, but a fade, a
@@ -76,7 +76,7 @@ buffer scan. Keep the scan as the fallback for the first frame.
 **Size:** M.
 
 ### P-04 — `Renderer.resolve` rebuilds the whole draw list every frame
-**File:** `manimlib/renderer/renderer.py`, `resolve`
+**File:** `phanimlib/renderer/renderer.py`, `resolve`
 **Problem:** every frame walks `get_family()` for every top-level mobject and rebuilds a
 dict and a list, with a `len(mob.data) == 0` check and a `draws()` call per member. For a
 text-heavy scene that is a few thousand Python calls per frame, before any drawing.
@@ -85,7 +85,7 @@ only re-walk when a mobject is added, removed, or replaced.
 **Size:** M.
 
 ### P-05 — Preview overlay rebuilds number mobjects ten times a second
-**File:** `manimlib/scene/timeline.py`, `TimelineOverlay.update` with
+**File:** `phanimlib/scene/timeline.py`, `TimelineOverlay.update` with
 `DecimalNumber.set_value`
 **Problem:** `set_value` re-runs `set_submobjects_from_number` (copy or `become` per glyph,
 then `arrange`), and `_layout_time_labels` re-positions the labels, twice per tenth of a
@@ -95,7 +95,7 @@ times a second; the label is 0.1 s resolution anyway.
 **Size:** S.
 
 ### P-06 — Post-processing submits its own command encoder per pass
-**File:** `manimlib/renderer/postprocess.py`, `Bloom.apply`,
+**File:** `phanimlib/renderer/postprocess.py`, `Bloom.apply`,
 `ShaderPostProcessingEffect.apply`, `_render_pass`
 **Problem:** bloom is three separate encoders and three `queue.submit` calls, after the
 scene's own pass has already been submitted. Each submit is a chance for the driver to
@@ -104,8 +104,8 @@ stall, and the same bind groups and pipelines could be recorded into the frame's
 **Size:** M.
 
 ### P-07 — The timeline's transport HUD is drawn as ordinary mobjects every frame
-**File:** `manimlib/scene/scene.py`, `draw_frame` and the overlay in
-`manimlib/scene/timeline.py`
+**File:** `phanimlib/scene/scene.py`, `draw_frame` and the overlay in
+`phanimlib/scene/timeline.py`
 **Problem:** the overlay's ten mobjects (backdrop, icons, bar, labels, ticks) join the
 draw list on every captured frame, so they go through resolve, material lookup and draw.
 `track_fill.set_points_as_corners` and `playhead.move_to` also rewrite points every frame.
@@ -120,7 +120,7 @@ by more than a pixel.
 ## 3. Structure and design debt
 
 ### S-01 — `Gpu` has four jobs
-**File:** `manimlib/renderer/gpu.py`
+**File:** `phanimlib/renderer/gpu.py`
 **Problem:** it creates the device, owns eight caches, hands out shared buffers, and also
 records and submits render passes and bundles. The file is the place where three different
 kinds of change meet, so every renderer change touches it.
@@ -130,7 +130,7 @@ bundles). No behaviour change.
 **Size:** M.
 
 ### S-02 — Presenting is split between the camera and the window
-**File:** `manimlib/camera/camera.py` (`capture`), `manimlib/window.py` (`show`,
+**File:** `phanimlib/camera/camera.py` (`capture`), `phanimlib/window.py` (`show`,
 `present`)
 **Problem:** `capture` decides when to show (`if self.window is not None: self.window.show(...)`),
 and `Window` owns the device and the present pipeline. The camera knows about windows and
@@ -140,7 +140,7 @@ by the window.
 **Size:** M.
 
 ### S-03 — Post-processing effects are built inside Python strings
-**File:** `manimlib/renderer/postprocess.py`
+**File:** `phanimlib/renderer/postprocess.py`
 **Problem:** every other shader is a `.wgsl` file with `#INSERT` support; the bloom shaders
 are f-strings in Python, and each effect instance compiles its own modules with no cache,
 so two `Bloom()` objects mean two pipelines with identical code.
@@ -149,7 +149,7 @@ pipelines by code on the `Gpu`, as the rest of the renderer does.
 **Size:** M.
 
 ### S-04 — `Material.get_code` takes a mobject but only reads its dtypes
-**File:** `manimlib/renderer/material.py`
+**File:** `phanimlib/renderer/material.py`
 **Problem:** the signature suggests per-mobject work, but only `mobject.data.dtype` and
 `mobject.uniforms.dtype` are used. Also `get_shader_code` returns `None` when a file is
 missing, and that `None` goes to `create_shader_module`, which fails with a message about
@@ -158,7 +158,7 @@ a null module rather than about the missing file.
 **Size:** S.
 
 ### S-05 — `lru_cache` on an instance method
-**File:** `manimlib/renderer/pipeline.py`, `PipelineState.resolved`
+**File:** `phanimlib/renderer/pipeline.py`, `PipelineState.resolved`
 **Problem:** `@lru_cache` on a method keyed on `self` keeps every `PipelineState` alive for
 the life of the process. The states are declared as module constants today, so the leak is
 bounded, but it becomes unbounded as soon as a state is built per mobject.
@@ -166,7 +166,7 @@ bounded, but it becomes unbounded as soon as a state is built per mobject.
 **Size:** S.
 
 ### S-06 — Two copies of the preview playback loop
-**File:** `manimlib/scene/timeline.py`, `handle_live_playback` and `step_interact`
+**File:** `phanimlib/scene/timeline.py`, `handle_live_playback` and `step_interact`
 **Problem:** the two loops share about forty lines of the same pacing, seeking and
 EndScene handling, written twice and already slightly different (one breaks at the end,
 the other stops playing).
@@ -174,7 +174,7 @@ the other stops playing).
 **Size:** S.
 
 ### S-07 — `Window` depends on private rendercanvas members
-**File:** `manimlib/window.py`, `glfw_window` property and `poll_events`
+**File:** `phanimlib/window.py`, `glfw_window` property and `poll_events`
 **Problem:** `self.canvas._window` and `self.canvas._process_events()` are private, and
 `RenderCanvas` also has `force_draw` / `get_context("wgpu")` in a fast-moving API. A
 rendercanvas update can break the preview with an `AttributeError` inside a frame.
@@ -183,7 +183,7 @@ compatibility layer with a version check.
 **Size:** S.
 
 ### S-08 — Typst audio suspension reaches through private state
-**File:** `manimlib/utils/typst_file_writing.py`,
+**File:** `phanimlib/utils/typst_file_writing.py`,
 `suspend_preview_audio_during_typst_work`
 **Problem:** it reads `manim_config.run.current_scene`, then
 `scene.timeline._audio_player` and calls `timeline._sync_audio(...)`. That is four layers
@@ -193,7 +193,7 @@ register itself somewhere with a public name.
 **Size:** S.
 
 ### S-09 — Style application is tracked in an ad-hoc attribute
-**File:** `manimlib/mobject/style.py`, `StyleModifier._signature` and `_apply_members`
+**File:** `phanimlib/mobject/style.py`, `StyleModifier._signature` and `_apply_members`
 **Problem:** "already applied" is a `set` of strings built from `repr(vars(self))` on a
 plain attribute. A style whose attribute has an unstable repr (an array, an object) gets a
 new signature each call and is applied again; the set also grows without bound and is
@@ -203,8 +203,8 @@ declare which attributes make up the identity.
 **Size:** S.
 
 ### S-10 — Shader/Python constants duplicated by hand
-**Files:** `manimlib/renderer/drawing.py` (`stroke_verts_per_curve = 6 * (32 - 1)`) and
-`manimlib/shaders/stroke.wgsl` (`MAX_STEPS: i32 = 32`); `float_to_color`'s
+**Files:** `phanimlib/renderer/drawing.py` (`stroke_verts_per_curve = 6 * (32 - 1)`) and
+`phanimlib/shaders/stroke.wgsl` (`MAX_STEPS: i32 = 32`); `float_to_color`'s
 `array<vec3f, 9>` and `N_MANDELBROT_COLORS = 9`.
 **Problem:** two numbers must agree for a stroke to draw correctly, and one of them is
 not checked. `module_specs` already validates the border declaration string; the step
@@ -213,7 +213,7 @@ count is not validated.
 **Size:** S.
 
 ### S-11 — `interactive_scene.py` and `scene.py` are too large to change safely
-**Files:** `manimlib/scene/interactive_scene.py` (667 lines), `manimlib/scene/scene.py`
+**Files:** `phanimlib/scene/interactive_scene.py` (667 lines), `phanimlib/scene/scene.py`
 (1405 lines)
 **Problem:** `scene.py` holds lifecycle, timeline glue, zones, themes, sound, reload,
 resolution handling and the FPS overlay. `interactive_scene.py` holds camera gestures,
@@ -227,7 +227,7 @@ object; no API change.
 ## 4. Portability and fragile assumptions
 
 ### R-01 — Render bundles have no fallback
-**File:** `manimlib/renderer/gpu.py`, `bundle`; `manimlib/renderer/renderer.py`,
+**File:** `phanimlib/renderer/gpu.py`, `bundle`; `phanimlib/renderer/renderer.py`,
 `Bundling.take`
 **Problem:** `create_render_bundle_encoder` is optional in wgpu and not supported on every
 backend. When it fails, the exception happens inside a frame, so the preview stops rather
@@ -237,7 +237,7 @@ not from a failure.
 **Size:** S.
 
 ### R-02 — The present path assumes a non-sRGB surface format
-**File:** `manimlib/window.py`, `configure`
+**File:** `phanimlib/window.py`, `configure`
 **Problem:** the chosen format is `get_preferred_format(...)` with `-srgb` removed, which
 relies on the surface listing a plain format that matches. On a backend that offers only
 sRGB, the `removesuffix` does nothing and the frame gets gamma-encoded twice, washing it
@@ -247,8 +247,8 @@ document the choice next to the shader.
 **Size:** S.
 
 ### R-03 — Texture kinds are string tags shared by name
-**Files:** `manimlib/renderer/shader_source.py` (`TEXTURE_KINDS`),
-`manimlib/renderer/texture.py` (`kind`)
+**Files:** `phanimlib/renderer/shader_source.py` (`TEXTURE_KINDS`),
+`phanimlib/renderer/texture.py` (`kind`)
 **Problem:** the kind is a bare string on both sides ("2d", "2d-array"), mapped to WGSL and
 wgpu values in two places by hand. A new kind means editing both, and a typo is a compile
 error from a generated shader with no line number to point at.
@@ -259,23 +259,23 @@ error from a generated shader with no line number to point at.
 
 ## 5. Smaller items, worth a line each
 
-- **`manimlib/mobject/fractals.py`, `PlaneFractal`:** draws `verts_per_record * records` =
+- **`phanimlib/mobject/fractals.py`, `PlaneFractal`:** draws `verts_per_record * records` =
   24 vertices for four corners, of which the shader uses six and discards the rest. Harmless
   but it hides the real count; a `vertices` override would say what is meant.
-- **`manimlib/scene/zone.py`, `Zone.add`:** shifts every added mobject by the zone offset,
+- **`phanimlib/scene/zone.py`, `Zone.add`:** shifts every added mobject by the zone offset,
   so adding the same mobject twice (or re-adding after a `remove`) shifts it twice.
-- **`manimlib/scene/timeline.py`, `_sync_audio`:** called from every `seek_frame` with
+- **`phanimlib/scene/timeline.py`, `_sync_audio`:** called from every `seek_frame` with
   `sync_audio=True`, which during scrubbing means a device call per mouse move.
-- **`manimlib/renderer/gpu.py`, `render_pass`:** submits in `finally`, so an exception in
+- **`phanimlib/renderer/gpu.py`, `render_pass`:** submits in `finally`, so an exception in
   the middle of a frame submits a half-recorded pass.
-- **`manimlib/shaders/true_dot.wgsl`:** repeats the `mob.shading != vec3f(0.0)` test that
+- **`phanimlib/shaders/true_dot.wgsl`:** repeats the `mob.shading != vec3f(0.0)` test that
   `add_light` already makes, so the two can drift apart.
-- **`manimlib/mobject/numbers.py`, `char_to_cahced_mob`:** `lru_cache` on a function with
+- **`phanimlib/mobject/numbers.py`, `char_to_cahced_mob`:** `lru_cache` on a function with
   `**text_config`, so an unhashable value there raises `TypeError` instead of a useful
   message; the name is also misspelled.
-- **`manimlib/window.py`, `get_position`:** indexes `POSITION_STEPS` with the raw characters
+- **`phanimlib/window.py`, `get_position`:** indexes `POSITION_STEPS` with the raw characters
   of the config string, so a typo is a `KeyError` at startup.
-- **`manimlib/scene/scene.py`, `get_top_level_mobjects`:** O(n²) family membership; unused
+- **`phanimlib/scene/scene.py`, `get_top_level_mobjects`:** O(n²) family membership; unused
   by the fork's own code but public.
 
 ---
