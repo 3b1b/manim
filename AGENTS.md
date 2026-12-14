@@ -1,0 +1,161 @@
+# AGENTS.md
+Notes for a new chat that works on this repository. Read this file first, then
+`STRUCTURE.md` for the file-by-file map (might be updated, take with a gain of salt).
+
+## What this project is
+
+`phanim` is a fork of Grant Sanderson's ManimGL (3b1b/manim). It adds features that improve the 3D and physics animation experience and visuals, including a timeline, hot reload, audio sync, zones, styles and themes with shaders, a skybox,
+post-processing, and Typst text.
+
+The most important differences are the timeline and the modified lighting pipeline.
+These are the biggest features and therefore the most prone to have bugs caused by them.
+
+Three names are easy to mix up:
+
+| Thing | Value |
+| --- | --- |
+| Repository and project | `phanim` |
+| Import name (the package) | `phanimlib` |
+| Name on PyPI (the distribution) | `phanimgl` |
+| Commands | `phanim`, `phanim-render` |
+
+`phanimgl` is used because `phanim` on PyPI already belongs to another person.
+
+## Environment
+
+- Python 3.12 or newer. `.python-version` says `3.12` and `requires-python` is
+  `>=3.12`.
+- The package manager is `uv`. The machine is Windows, and terminal commands
+  run in Git Bash.
+- Bare `python` and `python3` are the Microsoft Store stub, so they fail. Use
+  `uv run python`, `uv run phanim`, or `.venv/Scripts/python.exe`.
+
+```sh
+uv sync --extra typst      # make .venv, install deps and this checkout
+uv run phanim example_scenes.py OpeningManimExample
+uv run python -m phanimlib example_scenes.py OpeningManimExample
+```
+
+- Plain `uv sync` removes the `typst` extra. Add `--extra typst` to keep Typst
+  objects working.
+- If `uv sync` leaves the environment without the `phanim` command, run
+  `uv sync --extra typst --reinstall-package phanimgl`.
+- `uv run` changes whenever `pyproject.toml` or `uv.lock` changes. After you
+  edit either file, commit `uv.lock` too. CI runs `uv lock --check`.
+
+## What runs where
+
+- `phanimlib/__main__.py` is the command line. `extract_scene.py` loads the
+  scene file and picks the scene class.
+- `phanimlib/scene/scene.py` holds the main `Scene` class: play, wait, add,
+  camera, zones, themes, sound, reload. Most behaviour changes start here.
+  It is 1405 lines, so find the method before you edit.
+- `phanimlib/__init__.py` re-exports the public API for `from phanimlib import
+  *`. Export a new public class here.
+- `phanimlib/shaders/*.wgsl` are loaded at run time. The Python side lives in
+  `phanimlib/renderer/`. Change both together.
+- Package data in `pyproject.toml` keeps `*.wgsl`, `*.yml` and the inserts
+  inside the wheel. `MANIFEST.in` grafts `phanimlib/` into the sdist.
+- Shader or Python constant pairs must agree by hand. See `BUGS.md`, S-10.
+
+`STRUCTURE.md` has the full file map and a table of "where to make common
+changes".
+
+## Tests
+
+The tests use `unittest`, not `pytest`. There is no pytest config, no dev
+dependency group, and no test job in CI.
+
+```sh
+uv run python -m unittest discover -s tests
+```
+
+15 tests, about 7 seconds, no GPU and no window needed. Sources:
+
+- `tests/test_timeline.py`
+- `tests/test_sounds.py`
+- `tests/test_space_ops.py`
+- `tests/test_coordinate_systems.py`
+
+Other files in `tests/` are manual checks: `preview_window.py`,
+`render_compare.py`, `readback.py`, `bounding_box.py`, `surface_order.py`.
+They open a window or a GPU device, so do not run them in a chat.
+
+`BUGS.md` lists known bugs and slow paths that are still open. Do not report
+them as new findings.
+
+## Test files
+- `example_scenes.py` is the project example scene file, used to showcase features. Change it only when the task
+  needs it. It is also the working API reference.
+- `test.py`, `test.wav` and `skybox.png` are untracked or ignored scene assets
+  for local preview testing. Do not delete or otherwise modify them unless explicitly requested.
+
+## Release and publishing
+
+Do not release and publish anything unless explictly requested.
+Also, do not make git commits, unless explicitly requested. 
+It is expected that the user will do these procedures manually.
+
+In case of a EXPLICIT REQUEST to release or publish:
+
+```sh
+uv version --bump alpha    # 0.1.0a3 -> 0.1.0a4
+uv lock
+```
+
+Then commit, and publish a GitHub Release with the tag equal to the version
+(`0.1.0a3`, no `v` prefix). `.github/workflows/publish.yml` runs on a
+published release only. A tag push alone starts nothing.
+
+- The workflow builds with `uv build`, then uploads with `uv publish`.
+- It uses PyPI trusted publishing. There is no token and no secret. The
+  publisher on PyPI must name owner `jxqu3`, repository `phanim`, workflow
+  `publish.yml`, environment `pypi`.
+- Do not add a `License ::` classifier. `license = "MIT"` plus that classifier
+  makes the build fail on setuptools 77 and newer.
+- PyPI never replaces a file. Every upload needs a higher version. A failed
+  run can be re-run for the same version, if no file reached PyPI.
+- A `missing credentials` error after a trusted publishing error means the
+  first error is the real one.
+- On PyPI today: `0.1.0a1`, `0.1.0a3`. PyPI `phanim` is someone else's project.
+- Tags made through the GitHub release page are not in a local clone until you
+  run `git fetch --tags`.
+
+## Names that must not be renamed
+
+These still say `manim` on purpose. A rename breaks the code or the docs:
+
+- `manim_config` and `get_manim_dir()`
+- the cache directories `manim` and `manim_downloads`
+- the `manimgl_assets` CDN URLs in `docs/source/conf.py`
+- the upstream links in `README.md` and `USAGE.md` that point to 3b1b
+
+## Documentation
+
+`docs/` is a hand-written Sphinx project. It uses no autodoc, so it needs no
+runtime dependencies.
+
+```sh
+pip install -r docs/requirements.txt
+cd docs && make html
+```
+
+`make` needs a Unix shell; on Windows use `docs/make.bat` in cmd, or run
+`sphinx-build -b html docs/source docs/build/html`. The deploy step uses the
+`DOC_DEPLOY_TOKEN` secret, and `docs.yml` runs only when `docs/**` changes.
+
+## Work rules
+
+- Do not commit, tag, push or publish unless the user asks.
+- `dist/`, `build/`, `videos/` and `latex_cache/` are build output. Leave them
+  out of commits.
+- Match the style of the nearest code. Keep new behaviour beside the closest
+  existing feature.
+
+# After doing a change
+
+If a new feature is implemented, document superficial instructions for its usage in USAGE.md. Only if asked to, make a showcase scene in example_scenes.py. 
+Changes to the project structure should also introduce an update to STRUCTURE.md
+When new behaviour that is important to keep in mind for future changes is introduced, add it to the next section
+
+# Behavioural notes and side effects

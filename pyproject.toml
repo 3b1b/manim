@@ -60,10 +60,10 @@ phanim = "phanimlib.__main__:main"
 phanim-render = "phanimlib.__main__:main"
 
 [project.urls]
-Homepage = "https://github.com/3b1b/manim"
-"Bug Tracker" = "https://github.com/3b1b/manim/issues"
-Documentation = "https://3b1b.github.io/manim/"
-"Source Code" = "https://github.com/3b1b/manim"
+Homepage = "https://github.com/jxqu3/phanim"
+"Bug Tracker" = "https://github.com/jxqu3/phanim/issues"
+Documentation = "https://3b1b.github.io/manim/" # For now, we can use ManimGL's documentation as a placeholder until Phanim has its own.
+"Source Code" = "https://github.com/jxqu3/phanim"
 
 [tool.setuptools.packages.find]
 include = ["phanimlib*"]
