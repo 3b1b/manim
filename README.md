@@ -1,4 +1,4 @@
-![style showcase](logo/phanimlogo.png)
+![style showcase](https://raw.githubusercontent.com/jxqu3/phanim/main/logo/phanimlogo.png)
 
 # Phanim
 Phanim is a fork of Grant Sanderson's Manim with a few changes to make cooler physics animations (hence the name).
@@ -17,7 +17,7 @@ Features over Manim:
 - Convenience functions like automatically making the camera face an object
 - Typst support (ManimCE has it but ManimGL does not)
 
-More technical info on all that in USAGE.md
+More technical info on all that in [USAGE.md](https://github.com/jxqu3/phanim/blob/master/USAGE.md)
 
 ## Zones
 What are zones? 
@@ -40,10 +40,10 @@ self.go_to_zone("zone1") # And you go back to the first one to explain it furthe
 Phanim implements a Style and Theme system that gives custom looks to VMObjects (style) or full scenes (theme) for more originality.
 For example, a `ColoredPencilStyle` can be applied to a VMObject to give it a nice hand-drawn look.
 A `CartoonStyle` can be applied for a thick background outline to any VMObject, and so on.
-![style showcase](logo/styleshowcase.png)
+![style showcase](https://raw.githubusercontent.com/jxqu3/phanim/main/logo/styleshowcase.png)
 
 These styles can modify the fill and stroke vector paths of objects, and even apply **custom shaders** to them.
-![shader showcase](logo/watershader.png)
+![shader showcase](https://raw.githubusercontent.com/jxqu3/phanim/main/logo/watershader.png)
 
 ## Should I use this? Are you going to maintain this?
 I have just started with this and have no idea how much I will use it nor whether or not I will keep developing this fork. You should not use this expecting any updates or any form of guarantee your code will work. This is also very much unstable (specially the timeline seeking often leads to glitches). I published this repository in the case someone can find any use to it, but I reserve the right to just not touch the repo again if I don't have the time or don't feel like it.

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "phanimgl"
-version = "0.1.0a1"
+version = "0.1.0a3"
 authors = [{ name = "JXQU3"}]
 description = "Animation engine for explanatory math and physics videos"
 readme = "README.md"
