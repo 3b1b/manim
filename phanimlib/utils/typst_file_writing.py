@@ -10,6 +10,8 @@ from xml.etree import ElementTree as ET
 
 
 _compiler_lock = RLock()
+_SVG_NAMESPACE = "http://www.w3.org/2000/svg"
+ET.register_namespace("", _SVG_NAMESPACE)
 
 
 def _get_typst_module():
@@ -45,15 +47,13 @@ def suspend_preview_audio_during_typst_work():
 
     scene = getattr(manim_config.run, "current_scene", None)
     timeline = getattr(scene, "timeline", None)
-    player = getattr(timeline, "_audio_player", None)
-    resume = bool(player is not None and timeline.is_playing)
-    if resume:
-        timeline._sync_audio(playing=False)
+    suspend = getattr(timeline, "suspend_audio", None)
+    suspended = bool(suspend()) if callable(suspend) else False
     try:
         yield
     finally:
-        if resume:
-            timeline._sync_audio(playing=True)
+        if suspended:
+            timeline.resume_audio()
 
 
 @lru_cache(maxsize=256)
@@ -64,6 +64,10 @@ def typst_to_svg(source: str) -> str:
             input=source.encode("utf-8"),
             format="svg",
         )
+    if isinstance(result, list):
+        if not result:
+            raise ValueError("Typst produced no SVG output")
+        result = result[0]
     svg = result.decode("utf-8") if isinstance(result, bytes) else str(result)
     return simplify_typst_svg(svg)
 

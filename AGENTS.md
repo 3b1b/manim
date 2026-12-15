@@ -192,6 +192,18 @@ When new behaviour that is important to keep in mind for future changes is intro
   `timeline.finish_recording()`, so an animation still active when `construct`
   ends jumps to its final state. Timeline seeking relies on per-frame mobject
   snapshots, not on animation timers.
+- Typst layout is cached in `_typst_layout(text, preamble)` as simplified SVG.
+  `Typst` defaults `color` to `None`, so `#text(fill: ...)` in the Typst source
+  is kept; an explicit `color` or `fill_color` overrides every fill. The SVG
+  simplifier registers the default SVG namespace so it does not emit `ns0:`
+  tags. `Typst` keeps geometry in Typst units (`height = None`) and scales by
+  `font_size` against the cached `"0"` reference height, so it does not parse
+  the SVG once more just to measure height. It imports path-only simplified
+  SVGs with `_typst_mobjects_from_svg`; unsupported SVG features fall back to
+  `SVGMobject.mobjects_from_svg_string`. Glyph paths use `_svg_path_to_points`,
+  which batches cubic approximation and stores results in `RAW_PATH_TO_POINTS`
+  before transforms. `timeline.suspend_audio()` and `timeline.resume_audio()`
+  are the public hooks `suspend_preview_audio_during_typst_work` uses.
 - Slides live in `SceneTimeline.slides`. `Scene.slide(...)` marks a boundary
   before moving the camera to the given zone. Each `Slide` stores its own
   `end_state` snapshot, so still slides that share one scene time can be shown

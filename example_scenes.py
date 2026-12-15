@@ -1201,6 +1201,12 @@ class SlidesExample(Scene):
         self.play(Write(finale), run_time=1.0)
         self.wait(1.0)
 
+class TypstStress(Scene):
+    """Stress test for Typst rendering"""
+    def construct(self):
+        typ = always_redraw(lambda: Typst(f"arrow({self.time})s", font_size=48))
+        self.add(typ)
+        self.wait(5)
 
 class Blank(ThreeDScene):
     """Blank scene"""

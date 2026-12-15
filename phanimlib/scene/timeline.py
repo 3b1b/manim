@@ -361,6 +361,17 @@ class SceneTimeline:
             should_play = False
         self._audio_player.set_position(self.current_time, should_play)
 
+    def suspend_audio(self) -> bool:
+        """Pause preview audio if it is playing; report whether it was paused."""
+        if self._audio_player is None or not self.is_playing:
+            return False
+        self._sync_audio(playing=False)
+        return True
+
+    def resume_audio(self) -> None:
+        """Restore preview audio playback after `suspend_audio`."""
+        self._sync_audio(playing=True)
+
     def audio_changed(self) -> None:
         """Refresh the preview stream after the scene soundtrack is edited."""
         if self._audio_player is not None:

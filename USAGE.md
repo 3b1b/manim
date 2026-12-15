@@ -64,6 +64,11 @@ class TypstExample(Scene):
 example, `MathTypst("sum_(k=1)^n k = (n(n + 1)) / 2")`. Existing `Tex` and
 `TexText` objects continue to use LaTeX.
 
+Colors set inside the Typst document with `#text(fill: ...)` are kept by
+default. Pass `color=...` (or `fill_color=...`) to replace every fill with one
+color. Compiled SVGs and glyph outlines are cached by text and preamble, so
+repeated `Typst` and `MathTypst` objects and shared glyphs are much faster.
+
 ## Skyboxes
 
 `Skybox("skybox.png")` displays an equirectangular image behind the scene.

@@ -182,16 +182,6 @@ rendercanvas update can break the preview with an `AttributeError` inside a fram
 compatibility layer with a version check.
 **Size:** S.
 
-### S-08 — Typst audio suspension reaches through private state
-**File:** `phanimlib/utils/typst_file_writing.py`,
-`suspend_preview_audio_during_typst_work`
-**Problem:** it reads `manim_config.run.current_scene`, then
-`scene.timeline._audio_player` and calls `timeline._sync_audio(...)`. That is four layers
-crossed by private names, and it silently does nothing when any of them change.
-**Fix:** let the timeline expose `suspend_audio()` / `resume_audio()`, and have the scene
-register itself somewhere with a public name.
-**Size:** S.
-
 ### S-09 — Style application is tracked in an ad-hoc attribute
 **File:** `phanimlib/mobject/style.py`, `StyleModifier._signature` and `_apply_members`
 **Problem:** "already applied" is a `set` of strings built from `repr(vars(self))` on a

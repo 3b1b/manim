@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from xml.etree import ElementTree as ET
 
 import numpy as np
@@ -17,6 +18,7 @@ from phanimlib.mobject.geometry import Polyline
 from phanimlib.mobject.geometry import Rectangle
 from phanimlib.mobject.geometry import RoundedRectangle
 from phanimlib.mobject.types.vectorized_mobject import VMobject
+from phanimlib.utils.bezier import get_quadratic_approximation_of_cubic
 from phanimlib.utils.bezier import quadratic_bezier_points_for_arc
 from phanimlib.utils.images import get_full_vector_image_path
 from phanimlib.utils.iterables import hash_obj
@@ -33,6 +35,269 @@ STROKE_WIDTHS_PER_UNIT: float = 100.0
 
 SVG_HASH_TO_MOB_MAP: dict[int, list[VMobject]] = {}
 PATH_TO_POINTS: dict[str, Vect3Array] = {}
+RAW_PATH_TO_POINTS: dict[str, Vect3Array] = {}
+
+_PATH_TOKEN_RE = re.compile(
+    r"([MmZzLlHhVvCcSsQqTtAa])|([+-]?(?:\d*\.\d+|\d+\.?)(?:[eE][+-]?\d+)?)"
+)
+_POINT_TOLERANCE = 1e-8
+
+
+def _points_equal(p0: np.ndarray, p1: np.ndarray) -> bool:
+    return bool(np.all(np.abs(p1 - p0) < _POINT_TOLERANCE))
+
+
+def _xy_equal(start: np.ndarray, end: np.ndarray) -> bool:
+    return (
+        abs(float(start[0]) - float(end[0])) < _POINT_TOLERANCE
+        and abs(float(start[1]) - float(end[1])) < _POINT_TOLERANCE
+    )
+
+
+def _line_points(start: np.ndarray, end: np.ndarray) -> np.ndarray | None:
+    if _xy_equal(start, end):
+        return None
+    return np.array([(start + end) / 2, end])
+
+
+def _svg_path_to_points(path_d: str) -> np.ndarray | None:
+    """Convert common SVG path commands to VMobject points in one pass.
+
+    This mirrors ``VMobjectFromSVGPath.handle_commands`` for paths without arcs.
+    All cubic curves in the path are approximated together, which keeps glyph
+    import from spending most of its time in per-curve NumPy calls. Returns
+    ``None`` for paths this fast reader does not cover, so the caller can use
+    svgelements.
+    """
+    tokens = []
+    position = 0
+    for match in _PATH_TOKEN_RE.finditer(path_d):
+        if path_d[position:match.start()].strip(" ,\t\r\n"):
+            return None
+        command = match.group(1)
+        if command is not None:
+            if command in "Aa":
+                return None
+            tokens.append(command)
+        else:
+            tokens.append(float(match.group(2)))
+        position = match.end()
+    if path_d[position:].strip(" ,\t\r\n") or not tokens:
+        return None
+
+    chunks: list[np.ndarray | None] = []
+    cubics: list[tuple[int, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+    current = None
+    subpath_start = None
+    previous_quadratic_control = None
+    previous_cubic_control = None
+    command = None
+    first_moveto = False
+    index = 0
+    count = len(tokens)
+
+    def coordinates(amount: int) -> list[float] | None:
+        nonlocal index
+        if index + amount > count:
+            return None
+        values = tokens[index:index + amount]
+        if any(isinstance(value, str) for value in values):
+            return None
+        index += amount
+        return values
+
+    while index < count:
+        token = tokens[index]
+        if isinstance(token, str):
+            command = token
+            index += 1
+            if command in "Zz":
+                if current is None or subpath_start is None:
+                    return None
+                line = _line_points(current, subpath_start)
+                if line is not None:
+                    chunks.append(line)
+                    current = subpath_start
+                previous_quadratic_control = None
+                previous_cubic_control = None
+                command = None
+                continue
+            first_moveto = command in "Mm"
+        elif command is None:
+            return None
+
+        if command in "Zz":
+            continue
+
+        if command in "Mm" and first_moveto:
+            values = coordinates(2)
+            if values is None:
+                return None
+            x, y = values
+            if command == "m" and current is not None:
+                x += current[0]
+                y += current[1]
+            point = np.array([x, y, 0.0])
+            if chunks:
+                chunks.append(np.vstack([current, point]))
+            else:
+                chunks.append(point.reshape(1, 3))
+            current = point
+            subpath_start = point
+            first_moveto = False
+            command = "l" if command == "m" else "L"
+            previous_quadratic_control = None
+            previous_cubic_control = None
+            continue
+
+        if command in "LlTtMm":
+            values = coordinates(2)
+            if values is None:
+                return None
+            x, y = values
+            if command in "lm":
+                x += current[0]
+                y += current[1]
+            point = np.array([x, y, 0.0])
+            line = _line_points(current, point)
+            if line is not None:
+                chunks.append(line)
+            current = point
+            previous_quadratic_control = None
+            previous_cubic_control = None
+            continue
+
+        if command in "HhVv":
+            values = coordinates(1)
+            if values is None:
+                return None
+            value = values[0]
+            if command in "hv":
+                value += current[0] if command == "h" else current[1]
+            point = current.copy()
+            if command in "Hh":
+                point[0] = value
+            else:
+                point[1] = value
+            line = _line_points(current, point)
+            if line is not None:
+                chunks.append(line)
+            current = point
+            previous_quadratic_control = None
+            previous_cubic_control = None
+            continue
+
+        if command in "QqTt":
+            if command in "Qq":
+                values = coordinates(4)
+                if values is None:
+                    return None
+                cx, cy, x, y = values
+                if command == "q":
+                    cx += current[0]
+                    cy += current[1]
+                    x += current[0]
+                    y += current[1]
+                control = np.array([cx, cy, 0.0])
+            else:
+                values = coordinates(2)
+                if values is None:
+                    return None
+                x, y = values
+                if command == "t":
+                    x += current[0]
+                    y += current[1]
+                if previous_quadratic_control is None:
+                    control = current.copy()
+                else:
+                    control = 2 * current - previous_quadratic_control
+            end = np.array([x, y, 0.0])
+            if not _xy_equal(current, end):
+                if _xy_equal(control, current):
+                    control = (control + end) / 2
+                chunks.append(np.vstack([control, end]))
+            current = end
+            previous_quadratic_control = control
+            previous_cubic_control = None
+            continue
+
+        if command in "CcSs":
+            if command in "Cc":
+                values = coordinates(6)
+                if values is None:
+                    return None
+                c1x, c1y, c2x, c2y, x, y = values
+                if command == "c":
+                    c1x += current[0]
+                    c1y += current[1]
+                    c2x += current[0]
+                    c2y += current[1]
+                    x += current[0]
+                    y += current[1]
+                control1 = np.array([c1x, c1y, 0.0])
+            else:
+                values = coordinates(4)
+                if values is None:
+                    return None
+                c2x, c2y, x, y = values
+                if command == "s":
+                    c2x += current[0]
+                    c2y += current[1]
+                    x += current[0]
+                    y += current[1]
+                if previous_cubic_control is None:
+                    control1 = current.copy()
+                else:
+                    control1 = 2 * current - previous_cubic_control
+            control2 = np.array([c2x, c2y, 0.0])
+            end = np.array([x, y, 0.0])
+            chunk_index = len(chunks)
+            chunks.append(None)
+            cubics.append((chunk_index, current.copy(), control1, control2, end))
+            current = end
+            previous_cubic_control = control2
+            previous_quadratic_control = None
+            continue
+
+        return None
+
+    if cubics:
+        starts = np.array([item[1] for item in cubics])
+        handles1 = np.array([item[2] for item in cubics])
+        handles2 = np.array([item[3] for item in cubics])
+        ends = np.array([item[4] for item in cubics])
+        approximations = get_quadratic_approximation_of_cubic(
+            starts, handles1, handles2, ends
+        )
+        for number, (chunk_index, start, _, _, end) in enumerate(cubics):
+            approximation = approximations[5 * number:5 * number + 5]
+            start_point, handle1, middle, handle2, end_point = approximation
+            if _xy_equal(handle2, end_point):
+                handle2 = (middle + end_point) / 2
+            if _xy_equal(handle1, start_point):
+                handle1 = (start_point + middle) / 2
+            chunks[chunk_index] = np.vstack([handle1, middle, handle2, end_point])
+
+    if not chunks:
+        return None
+    points = np.vstack(chunks)
+    # A trailing move command adds two points that mark a new path; the
+    # original reader removes them again, as they have no geometry after them.
+    if len(points) >= 3 and _points_equal(points[-3], points[-2]):
+        points = points[:-2]
+    return points
+
+
+def _raw_svg_path_points(raw_d: str) -> Vect3Array | None:
+    points = RAW_PATH_TO_POINTS.get(raw_d)
+    if points is None:
+        points = _svg_path_to_points(raw_d)
+        if points is None:
+            raw_path = se.Path(d=raw_d)
+            raw_mob = VMobjectFromSVGPath(raw_path)
+            points = raw_mob.get_points().copy()
+        RAW_PATH_TO_POINTS[raw_d] = points
+    return points
 
 
 def get_svg_content_height(svg_string: str) -> float:
@@ -69,6 +334,9 @@ class SVGMobject(VMobject):
     file_name: str = ""
     height: float | None = 2.0
     width: float | None = None
+    # When true, cache path points before SVG transforms so repeated glyphs and
+    # paths can share them across different SVGs. Typst glyphs benefit most.
+    cache_raw_svg_paths: bool = False
 
     def __init__(
         self,
@@ -319,7 +587,11 @@ class SVGMobject(VMobject):
                     works_on_bounding_box=False)
             return mob
         else:
-            return VMobjectFromSVGPath(path, **self.path_string_config)
+            return VMobjectFromSVGPath(
+                path,
+                use_raw_points_cache=self.cache_raw_svg_paths,
+                **self.path_string_config,
+            )
 
     def line_to_mobject(self, line: se.SimpleLine) -> Line:
         return Line(
@@ -376,18 +648,38 @@ class VMobjectFromSVGPath(VMobject):
     def __init__(
         self,
         path_obj: se.Path,
+        use_raw_points_cache: bool = False,
         **kwargs
     ):
         # caches (transform.inverse(), rot, shift)
         self.transform_cache: tuple[se.Matrix, np.ndarray, np.ndarray] | None = None
+        self.use_raw_points_cache = use_raw_points_cache
 
         self.path_obj = path_obj
         super().__init__(**kwargs)
+
+    def _init_raw_cached_points(self) -> bool:
+        attributes = self.path_obj.values.get("attributes", {})
+        raw_d = attributes.get("d")
+        if not raw_d:
+            return False
+        points = _raw_svg_path_points(raw_d)
+        points = points.copy()
+        transform_string = self.path_obj.values.get("transform")
+        if transform_string:
+            matrix = se.Matrix(transform_string)
+            rotation = np.array([[matrix.a, matrix.b], [matrix.c, matrix.d]])
+            translation = np.array([matrix.e, matrix.f])
+            points[:, :2] = points[:, :2] @ rotation + translation
+        self.set_points(points)
+        return True
 
     def init_points(self) -> None:
         # After a given svg_path has been converted into points, the result
         # will be saved so that future calls for the same pathdon't need to
         # retrace the same computation.
+        if self.use_raw_points_cache and self._init_raw_cached_points():
+            return
         path_string = self.path_obj.d()
         if path_string not in PATH_TO_POINTS:
             self.handle_commands()
