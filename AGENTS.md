@@ -70,7 +70,7 @@ dependency group, and no test job in CI.
 uv run python -m unittest discover -s tests
 ```
 
-48 tests, about 7 seconds, no GPU and no window needed. Sources:
+57 tests, about 8 seconds, no GPU and no window needed. Sources:
 
 - `tests/test_timeline.py`
 - `tests/test_sounds.py`
@@ -79,6 +79,7 @@ uv run python -m unittest discover -s tests
 - `tests/test_field_lines.py`
 - `tests/test_camera_keyframes.py`
 - `tests/test_implicit_surface.py`
+- `tests/test_style_postprocess_animation.py`
 
 Other files in `tests/` are manual checks: `preview_window.py`,
 `render_compare.py`, `readback.py`, `bounding_box.py`, `surface_order.py`.
@@ -172,4 +173,16 @@ When new behaviour that is important to keep in mind for future changes is intro
 - Extracted implicit meshes are kept in a class-level bounded cache on
   `ImplicitSurface`, keyed by a hash of the sampled field and the sampling box.
   Anything that changes the extraction inputs must be included in `_mesh_key`.
+- Style modifiers remember the targets they were applied to in `_targets`, a
+  weak dictionary. `set_params` updates shader style uniforms in place and
+  rebuilds geometry style decorations. Decorations added by a geometry style
+  must be marked with `_mark_decoration` (or carry `_style_modifier_ref`) so a
+  refresh removes only its own children and does not duplicate them. Style
+  signatures ignore underscore attributes.
+- Post-processing settings are not mobjects, so `SceneState.effect_states`
+  saves them separately through each effect's `_timeline_state()` and
+  `_restore_timeline_state(state)`. New effects with animatable settings must
+  implement both methods or timeline seeking will not restore them. Style
+  settings need no extra snapshot because they live in mobject uniforms and
+  data, which `SceneState` already copies.
  

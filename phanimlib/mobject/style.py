@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+import weakref
 
 import numpy as np
 
@@ -19,7 +20,11 @@ class StyleModifier(ABC):
     """Base class for a reusable, idempotent mobject appearance modifier."""
 
     def _signature(self) -> str:
-        options = tuple(sorted((key, repr(value)) for key, value in vars(self).items()))
+        options = tuple(sorted(
+            (key, repr(value))
+            for key, value in vars(self).items()
+            if not key.startswith("_")
+        ))
         return f"{type(self).__module__}.{type(self).__qualname__}:{options!r}"
 
     def apply(self, mobject: Mobject) -> Mobject:
@@ -40,7 +45,81 @@ class StyleModifier(ABC):
             self.apply_to_vmobject(member)
             applied.add(signature)
             member._applied_style_modifiers = applied
+            self._remember_target(member, signature)
 
+    def set_params(self, **params) -> StyleModifier:
+        """Change stored parameters and update every applied target.
+
+        Use this from an updater to animate a style. Geometry styles rebuild
+        their decorations; shader styles update ``mob.style_params`` in place.
+        """
+        prepared = self._prepare_parameter_updates(dict(params))
+        for name, value in prepared.items():
+            setattr(self, name, value)
+        self._after_parameter_update()
+        return self
+
+    def _prepare_parameter_updates(self, params: dict) -> dict:
+        for name in params:
+            if (
+                name.startswith("_")
+                or not hasattr(self, name)
+                or callable(getattr(self, name))
+            ):
+                raise ValueError(
+                    f"{type(self).__name__} has no parameter {name!r}",
+                )
+        return params
+
+    def _after_parameter_update(self) -> None:
+        self._refresh_targets()
+
+    def _applied_targets(self) -> weakref.WeakKeyDictionary:
+        return self.__dict__.setdefault("_targets", weakref.WeakKeyDictionary())
+
+    def _remember_target(self, member: Mobject, signature: str) -> None:
+        self._applied_targets()[member] = signature
+
+    def _iter_targets(self) -> list[tuple[Mobject, str]]:
+        return list(self.__dict__.get("_targets", {}).items())
+
+    def _is_applied_target(self, mobject: Mobject) -> bool:
+        targets = self.__dict__.get("_targets")
+        return targets is not None and mobject in targets
+
+    def _replace_target_signature(
+        self,
+        member: Mobject,
+        old_signature: str,
+        new_signature: str,
+    ) -> None:
+        applied = set(getattr(member, "_applied_style_modifiers", ()))
+        applied.discard(old_signature)
+        applied.add(new_signature)
+        member._applied_style_modifiers = applied
+        self._applied_targets()[member] = new_signature
+
+    def _remove_decorations(self, mobject: VMobject) -> None:
+        owned = []
+        for child in mobject.submobjects:
+            owner = getattr(child, "_style_modifier_ref", None)
+            if owner is not None and owner() is self:
+                owned.append(child)
+        if owned:
+            mobject.remove(*owned)
+
+    def _mark_decoration(self, decoration: VMobject) -> None:
+        decoration._is_style_decoration = True
+        decoration._style_modifier_ref = weakref.ref(self)
+
+    def _refresh_targets(self) -> None:
+        targets = self._iter_targets()
+        if not targets:
+            return
+        for member, old_signature in targets:
+            self._remove_decorations(member)
+            self.apply_to_vmobject(member)
+            self._replace_target_signature(member, old_signature, self._signature())
     @abstractmethod
     def apply_to_vmobject(self, mobject: VMobject) -> None:
         """Modify one vector path. Implementations should be repeat-safe."""
@@ -81,6 +160,29 @@ class ShaderStyle(StyleModifier):
         self.target = target
         self.stage = stage
         self.params = tuple(float(value) for value in values)
+
+    @staticmethod
+    def _validated_params(params) -> tuple[float, float, float, float]:
+        values = np.asarray(params, dtype=float)
+        if values.shape != (4,):
+            raise ValueError("ShaderStyle params must contain exactly four values")
+        return tuple(float(value) for value in values)
+
+    def get_params(self) -> tuple[float, float, float, float]:
+        """Return the four floats currently sent as ``mob.style_params``."""
+        return self.params
+
+    def set_params(self, params) -> ShaderStyle:
+        """Update ``mob.style_params`` on every object this style is applied to."""
+        self.params = self._validated_params(params)
+        self._after_parameter_update()
+        return self
+
+    def _after_parameter_update(self) -> None:
+        new_signature = self._signature()
+        for member, old_signature in self._iter_targets():
+            member.set_uniform(recurse=False, style_params=self.params)
+            self._replace_target_signature(member, old_signature, new_signature)
 
     def apply_to_vmobject(self, mobject: VMobject) -> None:
         if isinstance(mobject, VMobject):
@@ -141,6 +243,9 @@ class WaterShader(ShaderStyle):
         speed: float = 1.4,
         foam: float = 0.12,
     ):
+        self.frequency = float(frequency)
+        self.speed = float(speed)
+        self.foam = float(foam)
         wgsl_code = """
         let frequency = max(mob.style_params.x, 0.1);
         let speed = mob.style_params.y;
@@ -160,8 +265,38 @@ class WaterShader(ShaderStyle):
         super().__init__(
             wgsl_code,
             target="fill",
-            params=(frequency, speed, foam, 0.0),
+            params=(self.frequency, self.speed, self.foam, 0.0),
         )
+
+    def set_params(self, params=None, **kwargs) -> WaterShader:
+        """Set the vector params or named ``frequency``, ``speed``, ``foam``."""
+        if params is not None and kwargs:
+            raise ValueError("Give either a params vector or named parameters, not both")
+        if params is not None:
+            values = self._validated_params(params)
+            self.frequency, self.speed, self.foam = values[:3]
+            return super().set_params(values)
+        allowed = {"frequency", "speed", "foam"}
+        unknown = set(kwargs) - allowed
+        if unknown:
+            names = ", ".join(sorted(unknown))
+            raise ValueError(f"Unknown WaterShader parameter(s): {names}")
+        if "frequency" in kwargs:
+            self.frequency = float(kwargs["frequency"])
+        if "speed" in kwargs:
+            self.speed = float(kwargs["speed"])
+        if "foam" in kwargs:
+            self.foam = float(kwargs["foam"])
+        return super().set_params((self.frequency, self.speed, self.foam, 0.0))
+
+    def set_frequency(self, frequency: float) -> WaterShader:
+        return self.set_params(frequency=frequency)
+
+    def set_speed(self, speed: float) -> WaterShader:
+        return self.set_params(speed=speed)
+
+    def set_foam(self, foam: float) -> WaterShader:
+        return self.set_params(foam=foam)
 
 
 class CartoonStyle(StyleModifier):
@@ -171,9 +306,22 @@ class CartoonStyle(StyleModifier):
         self.color = color
         self.width = float(width)
 
+    def _prepare_parameter_updates(self, params: dict) -> dict:
+        params = super()._prepare_parameter_updates(params)
+        if "width" in params:
+            params["width"] = float(params["width"])
+        return params
+
+    def set_color(self, color) -> CartoonStyle:
+        return self.set_params(color=color)
+
+    def set_width(self, width: float) -> CartoonStyle:
+        return self.set_params(width=width)
+
     def apply_to_vmobject(self, mobject: VMobject) -> None:
         # Render the added outline just behind the original path. Keeping it as
         # a separate layer leaves the object's existing fill and stroke intact.
+        self._remove_decorations(mobject)
         backstroke = mobject.copy()
         backstroke.clear()
         backstroke.set_fill(opacity=0)
@@ -184,8 +332,15 @@ class CartoonStyle(StyleModifier):
             behind=False,
         )
         backstroke.z_index = mobject.z_index - 1e-3
-        backstroke._is_style_decoration = True
+        self._mark_decoration(backstroke)
         mobject.add(backstroke)
+
+
+def _has_structural_submobjects(mobject: VMobject) -> bool:
+    return any(
+        not getattr(submobject, "_is_style_decoration", False)
+        for submobject in mobject.submobjects
+    )
 
 
 def _add_rough_contour(
@@ -195,11 +350,16 @@ def _add_rough_contour(
     stroke_width: float,
     opacity: float,
     seed: int,
-) -> None:
+    owner: StyleModifier | None = None,
+) -> VMobject | None:
     """Add one stable, slightly irregular contour as a child path."""
-    if mobject.submobjects:
-        return
-    mobject.add(_make_rough_contour(mobject, color, roughness, stroke_width, opacity, seed))
+    if _has_structural_submobjects(mobject):
+        return None
+    sketch = _make_rough_contour(mobject, color, roughness, stroke_width, opacity, seed)
+    if owner is not None:
+        owner._mark_decoration(sketch)
+    mobject.add(sketch)
+    return sketch
 
 
 def _make_rough_contour(
@@ -252,11 +412,35 @@ class DrawnStyle(StyleModifier):
         self.seed = int(seed)
         self.color = color
 
+    def _prepare_parameter_updates(self, params: dict) -> dict:
+        params = super()._prepare_parameter_updates(params)
+        for name in ("roughness", "stroke_width", "opacity"):
+            if name in params:
+                params[name] = float(params[name])
+        if "seed" in params:
+            params["seed"] = int(params["seed"])
+        if params.get("roughness", self.roughness) < 0:
+            raise ValueError("roughness must be non-negative")
+        return params
+
+    def set_roughness(self, roughness: float) -> DrawnStyle:
+        return self.set_params(roughness=roughness)
+
+    def set_stroke_width(self, stroke_width: float) -> DrawnStyle:
+        return self.set_params(stroke_width=stroke_width)
+
+    def set_opacity(self, opacity: float) -> DrawnStyle:
+        return self.set_params(opacity=opacity)
+
+    def set_color(self, color) -> DrawnStyle:
+        return self.set_params(color=color)
+
     def apply_to_vmobject(self, mobject: VMobject) -> None:
         # Restrict decorations to leaf paths: copying a parent with children would
         # duplicate the whole group and compound the effect.
-        if mobject.submobjects:
+        if _has_structural_submobjects(mobject):
             return
+        self._remove_decorations(mobject)
         if mobject.has_fill():
             color = mobject.get_fill_color()
         elif mobject.has_stroke():
@@ -271,6 +455,7 @@ class DrawnStyle(StyleModifier):
             self.stroke_width,
             self.opacity,
             self.seed,
+            owner=self,
         )
 
 
@@ -315,8 +500,35 @@ class ColoredPencilStyle(StyleModifier):
         self.roughness = float(roughness)
         self.seed = int(seed)
 
+    def _prepare_parameter_updates(self, params: dict) -> dict:
+        params = super()._prepare_parameter_updates(params)
+        for name in ("spacing", "stroke_width", "outline_width", "angle", "opacity", "crosshatch_opacity", "base_fill_opacity", "roughness"):
+            if name in params:
+                params[name] = float(params[name])
+        if "seed" in params:
+            params["seed"] = int(params["seed"])
+        if "crosshatch" in params:
+            params["crosshatch"] = bool(params["crosshatch"])
+        if params.get("spacing", self.spacing) <= 0:
+            raise ValueError("spacing must be greater than zero")
+        if params.get("stroke_width", self.stroke_width) <= 0 or params.get("outline_width", self.outline_width) < 0:
+            raise ValueError("stroke_width must be positive and outline_width non-negative")
+        base_fill = params.get("base_fill_opacity", self.base_fill_opacity)
+        if not 0 <= base_fill <= 1:
+            raise ValueError("base_fill_opacity must be between 0 and 1")
+        return params
+
+    def set_spacing(self, spacing: float) -> ColoredPencilStyle:
+        return self.set_params(spacing=spacing)
+
+    def set_crosshatch(self, crosshatch: bool) -> ColoredPencilStyle:
+        return self.set_params(crosshatch=crosshatch)
+
     def apply_to_vmobject(self, mobject: VMobject) -> None:
-        if mobject.submobjects or not mobject.has_fill():
+        if not mobject.has_fill() and not self._is_applied_target(mobject):
+            return
+        self._remove_decorations(mobject)
+        if _has_structural_submobjects(mobject):
             return
 
         hatch_color = self.hatch_color
@@ -338,12 +550,14 @@ class ColoredPencilStyle(StyleModifier):
             0.9,
             self.seed,
         )
+        self._mark_decoration(outline)
         hatches = self._make_hatches(mobject, hatch_color)
         # By default show only the pencil marks, without a solid fill beneath them.
         mobject.set_fill(opacity=self.base_fill_opacity)
         # Keep the hand-jittered contour, but remove the smooth original stroke.
         mobject.set_stroke(width=0, opacity=0)
         if hatches.submobjects:
+            self._mark_decoration(hatches)
             mobject.add(hatches)
         mobject.add(outline)
 

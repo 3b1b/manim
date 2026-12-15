@@ -1396,6 +1396,12 @@ class SceneState():
         if ignore:
             for mob in ignore:
                 self.mobjects_to_copies.pop(mob, None)
+        effect_states = []
+        for effect in scene.camera.post_processing_effects:
+            state = effect._timeline_state()
+            if state is not None:
+                effect_states.append((effect, state))
+        self.effect_states = tuple(effect_states)
 
         if reference_state is not None:
             last_m2c = reference_state.mobjects_to_copies
@@ -1419,7 +1425,8 @@ class SceneState():
         return all((
             self.time == state.time,
             self.num_plays == state.num_plays,
-            self.mobjects_to_copies == state.mobjects_to_copies
+            self.mobjects_to_copies == state.mobjects_to_copies,
+            self.effect_states == state.effect_states,
         ))
 
     def mobjects_match(self, state: SceneState):
@@ -1445,6 +1452,8 @@ class SceneState():
             mob.become(mob_copy, match_updaters=True)
             restored.append(mob)
         scene.mobjects = restored
+        for effect, state in self.effect_states:
+            effect._restore_timeline_state(state)
 
 
 class EndScene(Exception):

@@ -115,7 +115,7 @@ that animations and updaters can change.
 | `mobject/implicit_surface.py` | `ImplicitSurface`: marching cubes on `f(x, y, z) = level`, triangle-list surface mode, and the in-memory mesh cache. |
 | `mobject/boolean_ops.py` | Vector path union, difference, intersection, and exclusion. |
 | `mobject/shape_matchers.py` | Helper shapes positioned around or across other shapes, such as surrounding rectangles and crosses. |
-| `mobject/style.py` | Reusable style modifiers, including Drawn, Cartoon, Colored Pencil, and fragment-shader styles, plus ordered `Theme` composition. |
+| `mobject/style.py` | Reusable style modifiers, including Drawn, Cartoon, Colored Pencil, and fragment-shader styles, plus ordered `Theme` composition and live parameter updates for animation. |
 | `mobject/frame.py` | Screen-sized rectangles and fade overlays. |
 | `mobject/interactive.py` | Mobjects designed for interactive scene use. |
 | `mobject/svg/svg_mobject.py` | Imports SVG files or strings into vector mobjects; this is also the SVG bridge used by Typst and LaTeX. |
@@ -182,7 +182,7 @@ implement those hooks or compose existing animations.
 | `renderer/shared_buffer.py` | Shared GPU buffer allocation and updates. |
 | `renderer/uniform_block.py` | Uniform-buffer layouts and values sent to shaders. |
 | `renderer/shader_source.py` | Loads WGSL files and assembles shared shader code. |
-| `renderer/postprocess.py` | Full-frame post-processing effects, including Bloom. |
+| `renderer/postprocess.py` | Full-frame post-processing effects, including Bloom, their animatable settings, and timeline state snapshots. |
 | `renderer/__init__.py` | Package marker. |
 
 #### `phanimlib/shaders/`: WGSL programs
@@ -266,6 +266,7 @@ with the Python-side bind groups.
 | `tests/test_field_lines.py` | `FieldLines` integration, bounds, determinism and style checks. |
 | `tests/test_camera_keyframes.py` | Camera keyframe track: holds, interpolation, angle wrapping and unused channels. |
 | `tests/test_implicit_surface.py` | `ImplicitSurface` extraction, winding, watertightness, level changes, empty fields, and mesh cache. |
+| `tests/test_style_postprocess_animation.py` | Live style parameter updates, effect setters, and timeline restoration of style and effect parameters. |
 | `tests/scenes.py` | Scene fixtures used by development checks. |
 | `tests/preview_window.py` | Preview-window diagnostic. |
 | `tests/render_compare.py` | Render comparison helper. |

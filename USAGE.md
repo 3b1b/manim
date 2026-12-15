@@ -138,6 +138,31 @@ posterize = self.add_post_processing_effect(Posterize(levels=4))
 posterize.set_levels(6)
 ```
 
+Effect settings can change while the scene runs, so a `ValueTracker` and an
+updater can animate them. Timeline frames save the effect settings, so seeking
+restores them too:
+
+```python
+bloom = self.add_bloom(intensity=0.0)
+bloom_tracker = ValueTracker(0.0)
+bloom_tracker.add_updater(lambda t: bloom.set_intensity(t.get_value()))
+self.add(bloom_tracker)
+self.play(bloom_tracker.animate.set_value(1.5), run_time=2)
+
+posterize = self.add_post_processing_effect(Posterize(levels=2))
+level_tracker = ValueTracker(2.0)
+level_tracker.add_updater(
+    lambda t: posterize.set_levels(round(t.get_value())),
+)
+self.add(level_tracker)
+self.play(level_tracker.animate.set_value(8.0), run_time=2)
+```
+
+`Bloom` has `set_intensity`, `set_threshold`, `set_radius`, and `set_params(...)`
+for several settings at once. `ShaderPostProcessingEffect` and `Posterize` use
+`set_params(...)`, and `get_params()` returns the current four values.
+`Posterize.get_levels()` returns the number of color levels.
+
 Run the showcase with:
 
 ```powershell
@@ -224,6 +249,49 @@ displacement:
 ```powershell
 uv run phanim example_scenes.py VertexShaderStyleExample
 ```
+
+### Animating style parameters
+
+Every style can update its parameters after it has been applied. Use an updater
+with a `ValueTracker` to animate them. Seeking in the timeline restores the
+style, because the styled mobject data and uniforms are saved in each frame:
+
+```python
+water = WaterShader(frequency=4.2, speed=1.3, foam=0.16)
+water.apply(shape)
+frequency = ValueTracker(4.2)
+frequency.add_updater(lambda t: water.set_frequency(t.get_value()))
+self.add(shape, frequency)
+self.play(frequency.animate.set_value(9.0), run_time=3)
+```
+
+`ShaderStyle.set_params((a, b, c, d))` changes the four `mob.style_params`
+values on every mobject the style was applied to. `WaterShader` also accepts
+named parameters with `set_params(frequency=..., speed=..., foam=...)`, and has
+`set_frequency`, `set_speed`, and `set_foam`.
+
+Geometry styles use `set_params(...)` with their constructor names and rebuild
+their added decorations:
+
+```python
+drawn = DrawnStyle(roughness=0.01)
+drawn.apply(shape)
+drawn.set_params(roughness=0.06, stroke_width=3.0)
+
+cartoon = CartoonStyle(color=WHITE, width=5)
+cartoon.apply(other_shape)
+cartoon.set_params(width=12)
+
+pencil = ColoredPencilStyle(spacing=0.08)
+pencil.apply(filled_shape)
+pencil.set_params(spacing=0.05, crosshatch=True)
+```
+
+`CartoonStyle` also has `set_color` and `set_width`. `DrawnStyle` has
+`set_roughness`, `set_stroke_width`, `set_opacity`, and `set_color`.
+`ColoredPencilStyle` has `set_spacing` and `set_crosshatch`. Geometry styles
+rebuild their contour or hatch paths on every change, so animating
+`ColoredPencilStyle` costs more than animating a shader style.
 
 Run the water example with:
 

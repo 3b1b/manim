@@ -181,6 +181,14 @@ class PostProcessingEffect(ABC):
         """Render this effect from the source texture into the output texture."""
         raise NotImplementedError
 
+    def _timeline_state(self):
+        """Return a plain snapshot of animatable settings, or None."""
+        return None
+
+    def _restore_timeline_state(self, state) -> None:
+        """Put settings back to a snapshot from ``_timeline_state``."""
+        pass
+
 
 class ShaderPostProcessingEffect(PostProcessingEffect):
     """A single-pass effect defined by a WGSL fragment snippet.
@@ -212,6 +220,19 @@ class ShaderPostProcessingEffect(PostProcessingEffect):
             raise ValueError("Shader post-processing params must contain exactly four values")
         self.params = values.copy()
         return self
+
+    def get_params(self) -> tuple[float, float, float, float]:
+        return tuple(float(value) for value in self.params)
+
+    def _timeline_state(self):
+        return self.get_params()
+
+    def _restore_timeline_state(self, state) -> None:
+        if state is None:
+            return
+        values = np.asarray(state, dtype=np.float32)
+        if values.shape == (4,):
+            self.params = values.copy()
 
     def set_shader_code(
         self,
@@ -313,6 +334,51 @@ class Bloom(PostProcessingEffect):
         self._output_texture = None
         self.bright_texture = None
         self.blur_texture = None
+
+    def set_intensity(self, intensity: float) -> Bloom:
+        self.intensity = float(intensity)
+        return self
+
+    def set_threshold(self, threshold: float) -> Bloom:
+        self.threshold = float(np.clip(threshold, 0.0, 0.999))
+        return self
+
+    def set_radius(self, radius: float) -> Bloom:
+        self.radius = max(0.1, float(radius))
+        return self
+
+    def set_params(
+        self,
+        intensity: float | None = None,
+        threshold: float | None = None,
+        radius: float | None = None,
+    ) -> Bloom:
+        """Update any of the bloom settings without touching the others."""
+        if intensity is not None:
+            self.set_intensity(intensity)
+        if threshold is not None:
+            self.set_threshold(threshold)
+        if radius is not None:
+            self.set_radius(radius)
+        return self
+
+    def get_params(self) -> dict[str, float]:
+        return {
+            "intensity": self.intensity,
+            "threshold": self.threshold,
+            "radius": self.radius,
+        }
+
+    def _timeline_state(self):
+        return self.get_params()
+
+    def _restore_timeline_state(self, state) -> None:
+        if isinstance(state, dict):
+            self.set_params(
+                intensity=state.get("intensity"),
+                threshold=state.get("threshold"),
+                radius=state.get("radius"),
+            )
 
     def _ensure_resources(self, camera, source_texture, output_texture) -> None:
         width, height = camera.pixel_shape
@@ -467,7 +533,23 @@ class Posterize(ShaderPostProcessingEffect):
             raise ValueError("Posterize levels must be at least 2")
         return levels
 
+    def get_levels(self) -> int:
+        return self.levels
+
     def set_levels(self, levels: int) -> Posterize:
         self.levels = self._validate_levels(levels)
         self.set_params((self.levels - 1, 0.0, 0.0, 0.0))
         return self
+
+    def set_params(self, params) -> Posterize:
+        values = np.asarray(params, dtype=np.float32)
+        if values.shape != (4,):
+            raise ValueError("Shader post-processing params must contain exactly four values")
+        self.params = values.copy()
+        self.levels = self._validate_levels(int(round(float(values[0]) + 1.0)))
+        return self
+
+    def _restore_timeline_state(self, state) -> None:
+        if state is None:
+            return
+        self.set_params(state)
