@@ -297,6 +297,120 @@ Main options:
 A curve stops at the edge of the coordinate ranges, so give the system ranges
 that are large enough for the picture you want.
 
+## Implicit surfaces
+
+`ImplicitSurface` draws the surface where a function of three variables equals a
+level, `f(x, y, z) = level`. It uses marching cubes inside a sampling box and
+needs only NumPy. The function must accept NumPy arrays and return the field
+values:
+
+```python
+import numpy as np
+from phanimlib import *
+
+class GyroidScene(ThreeDScene):
+    def construct(self):
+        def gyroid(x, y, z):
+            return (
+                np.sin(x) * np.cos(y)
+                + np.sin(y) * np.cos(z)
+                + np.sin(z) * np.cos(x)
+            )
+
+        surface = ImplicitSurface(
+            gyroid,
+            x_range=(-np.pi, np.pi),
+            y_range=(-np.pi, np.pi),
+            z_range=(-np.pi, np.pi),
+            resolution=32,
+            level=0.5,
+            color=TEAL,
+        )
+        self.add(surface)
+        self.wait(2)
+```
+
+Main options:
+
+- `x_range`, `y_range` and `z_range` are the limits of the sampling box.
+- `resolution` is the number of samples along each axis, as an int or an
+  `(nx, ny, nz)` tuple. More samples give a smoother mesh and take longer. The
+  default is 40.
+- `level` is the field value to draw. The default is 0, so `f(x, y, z) = 0`.
+- `color`, `shading` and `depth_test` work as they do for `Surface`.
+
+The mobject can be moved, rotated, scaled and faded like any other surface. To
+animate the shape, change its parameters from an updater. A `ValueTracker` makes
+that animation seekable in the timeline:
+
+```python
+tracker = ValueTracker(-0.8)
+surface = ImplicitSurface(gyroid, x_range=(-np.pi, np.pi),
+                          y_range=(-np.pi, np.pi), z_range=(-np.pi, np.pi),
+                          level=-0.8)
+surface.add_updater(lambda mob: mob.set_level(tracker.get_value()))
+self.add(surface, tracker)
+self.play(tracker.animate.set_value(0.8), run_time=4)
+```
+
+Other methods are `set_func(func)`,
+`set_bounds(x_range=..., y_range=..., z_range=...)`,
+`set_grid_resolution(resolution)`, `get_level()` and `get_num_triangles()`.
+
+Extracted meshes are kept in a small in-memory cache, keyed by the sampled field
+and the sampling box. Building the same surface again, or returning to a level
+already shown, reuses the mesh. `ImplicitSurface.clear_cache()` empties the
+cache, and `ImplicitSurface.cache_info()` returns its `size`, `limit`, `hits`
+and `misses`.
+
+Run the showcase with:
+
+```powershell
+uv run phanim example_scenes.py ImplicitSurfaceExample
+```
+
+## Camera keyframes
+
+`camera_keyframe` sets the camera pose at a time on the scene clock. The camera
+moves between the poses on a smooth curve. You do not need a `play` call: the
+camera moves during any `wait` or animation that covers that time.
+
+```python
+class OrbitScene(ThreeDScene):
+    def construct(self):
+        self.add(SpaceSkybox())
+        self.add(Sphere(radius=1.5, color=BLUE))
+
+        height = self.frame.get_height()
+        self.camera_keyframe(0.0, theta=-30, phi=70, height=height)
+        self.camera_keyframe(3.0, theta=90, phi=45, height=height * 0.7)
+        self.camera_keyframe(6.0, theta=210, phi=75, height=height)
+        self.wait(6)
+```
+
+The arguments:
+
+- `time` is a time in seconds on the scene clock. `None` means the current time.
+- `theta`, `phi` and `gamma` are the Euler angles in degrees, as in
+  `frame.reorient`. `phi` is the polar angle.
+- `center` moves the point the camera looks at. `height` changes the zoom.
+- Give only the parts that this keyframe must hold. A part that is not given
+  keeps the value of the keyframes around it. A part that no keyframe gives is
+  never touched by the track.
+
+How it behaves:
+
+- The pose depends on the scene time alone. A seek in the timeline shows the
+  same camera as a render, and a hot reload keeps the same camera.
+- Each part is held at its first keyframe value before that time, and at its
+  last value after it. The camera does not move before the first keyframe.
+- Turns take the shorter way around. To turn a full circle, add a keyframe at
+  the half turn, for example 0, 180 and 360 degrees.
+- Keyframes can be given in any order. Two keyframes cannot share a time.
+- The track moves the camera on every frame, so do not move the frame by hand
+  or with `add_ambient_rotation` in the same stretch of time. Use
+  `clear_camera_keyframes()` to stop the track.
+
 ## Preview and hot reload
 
 Start a scene without `-w` to open the interactive preview:

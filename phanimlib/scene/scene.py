@@ -15,6 +15,7 @@ from tqdm.auto import tqdm as ProgressDisplay
 from phanimlib.animation.animation import prepare_animation
 from phanimlib.camera.camera import Camera
 from phanimlib.camera.camera_frame import CameraFrame
+from phanimlib.camera.keyframes import CameraKeyframe, CameraKeyframeTrack
 from phanimlib.constants import ORIGIN, OUT, RIGHT, UL, BLACK, WHITE
 from phanimlib.config import manim_config
 from phanimlib.event_handler import EVENT_DISPATCHER
@@ -123,6 +124,8 @@ class Scene(object):
         self.frame: CameraFrame = self.camera.frame
         self.frame.reorient(*self.default_frame_orientation)
         self.frame.make_orientation_default()
+        # Poses set with camera_keyframe, applied from the scene time on every frame
+        self.camera_keyframes = CameraKeyframeTrack()
 
         self.file_writer = SceneFileWriter(self, **self.file_writer_config)
         self.mobjects: list[Mobject] = [self.camera.frame]
@@ -489,6 +492,10 @@ class Scene(object):
     # Related to updating
 
     def update_mobjects(self, dt: float) -> None:
+        # The camera keyframe track reads the scene time, not dt, so a seek to a
+        # time and a render of that time put the camera in the same place
+        if len(self.camera_keyframes) > 0:
+            self.camera_keyframes.apply(self.frame, self.time)
         for mobject in self.mobjects:
             # The frame rate is passed in so that if dt spans multiple frames,
             # as it does when animations are skipped, time based updaters are
@@ -1001,6 +1008,44 @@ class Scene(object):
             self.frame.move_to(point)
             if orientation is not None:
                 self.frame.set_orientation(orientation)
+
+    def camera_keyframe(
+        self,
+        time: float | None = None,
+        theta: float | None = None,
+        phi: float | None = None,
+        gamma: float | None = None,
+        center: np.ndarray | tuple[float, float, float] | None = None,
+        height: float | None = None,
+    ) -> Scene:
+        """Set a camera pose at a scene time. The camera moves there smoothly.
+
+        ``time`` is in seconds on the scene clock, and None means the current
+        time. Angles are in degrees, as in ``frame.reorient``. Give only the
+        parts you want this keyframe to hold: a part that is not given keeps
+        the value of the keyframes around it.
+
+        The pose is a function of the scene time, so a seek in the timeline
+        shows the same camera as a render. The track also moves the camera
+        while an animation plays. Do not move the frame by hand in the same
+        stretch of time.
+        """
+        if time is None:
+            time = self.time
+        self.camera_keyframes.add(CameraKeyframe(
+            time=float(time),
+            theta=None if theta is None else float(theta),
+            phi=None if phi is None else float(phi),
+            gamma=None if gamma is None else float(gamma),
+            center=None if center is None else np.array(center, dtype=float),
+            height=None if height is None else float(height),
+        ))
+        return self
+
+    def clear_camera_keyframes(self) -> Scene:
+        """Drop the camera keyframe track and leave the camera where it is."""
+        self.camera_keyframes.clear()
+        return self
 
     def new_zone(
         self,

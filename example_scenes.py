@@ -962,6 +962,104 @@ class FieldLinesExample(Scene):
         self.wait(2)
 
 
+class CameraKeyframeExample(ThreeDScene):
+    """Move the camera around a small 3D scene on a fixed schedule."""
+    def construct(self):
+        self.add(SpaceSkybox())
+        title = Text("Camera keyframes", font_size=36).to_corner(UL)
+        title.fix_in_frame()
+
+        bodies = Group(
+            Sphere(radius=0.6, color=RED, resolution=(32, 32)).move_to(LEFT * 2.2),
+            Sphere(radius=0.8, color=GREEN, resolution=(32, 32)),
+            Sphere(radius=0.5, color=BLUE, resolution=(32, 32)).move_to(RIGHT * 2.2 + UP),
+        )
+        height = self.frame.get_height()
+
+        # Times are on the scene clock, so a seek shows the same camera
+        self.camera_keyframe(0.0, theta=-30, phi=70, height=height)
+        self.camera_keyframe(3.0, theta=60, phi=45, height=height * 0.7)
+        self.camera_keyframe(6.0, theta=150, phi=100, gamma=20, height=height * 0.7)
+        self.camera_keyframe(9.0, theta=330, phi=70, center=[0.6, 0, 0], height=height)
+
+        self.add(bodies, title)
+        self.wait(9)
+
+
+class ImplicitSurfaceExample(ThreeDScene):
+    """Show a torus knot and a gyroid level set as implicit surfaces."""
+
+    def construct(self):
+        def trefoil_field(x, y, z, tube_radius=0.55, samples=120):
+            t = np.linspace(0, TAU, samples, endpoint=False)
+            curve = np.stack([
+                (2 + np.cos(3 * t)) * np.cos(2 * t),
+                (2 + np.cos(3 * t)) * np.sin(2 * t),
+                np.sin(3 * t),
+            ], axis=-1)
+            nearest = np.full(np.broadcast(x, y, z).shape, np.inf)
+            for px, py, pz in curve:
+                nearest = np.minimum(
+                    nearest, (x - px) ** 2 + (y - py) ** 2 + (z - pz) ** 2,
+                )
+            return nearest - tube_radius ** 2
+
+        def gyroid_field(x, y, z):
+            return (
+                np.sin(x) * np.cos(y)
+                + np.sin(y) * np.cos(z)
+                + np.sin(z) * np.cos(x)
+            )
+
+        self.add(SpaceSkybox(star_density=1.4, nebula_strength=1.2, twinkle=0.25))
+        self.add_bloom(threshold=0.75, intensity=0.7, radius=4)
+
+        title = Text("Implicit surfaces", font_size=42).to_edge(UP)
+        title.fix_in_frame()
+        self.add(title)
+
+        knot = ImplicitSurface(
+            trefoil_field,
+            x_range=(-3.6, 3.6),
+            y_range=(-3.6, 3.6),
+            z_range=(-3.6, 3.6),
+            resolution=44,
+            color=Color("#ffb347"),
+            shading=(0.4, 0.3, 0.4),
+        )
+        knot_label = Text("Torus knot: distance to a trefoil curve = 0", font_size=26)
+        knot_label.to_edge(DOWN)
+        knot_label.fix_in_frame()
+        self.add(knot_label)
+        self.play(FadeIn(knot), run_time=1.5)
+        self.play(Rotate(knot, TAU, axis=UP), run_time=5)
+        self.wait(0.5)
+
+        gyroid = ImplicitSurface(
+            gyroid_field,
+            x_range=(-PI, PI),
+            y_range=(-PI, PI),
+            z_range=(-PI, PI),
+            resolution=32,
+            level=-0.9,
+            color=Color("#4dd0e1"),
+            shading=(0.35, 0.25, 0.35),
+        )
+        level = ValueTracker(-0.9)
+        gyroid.add_updater(lambda mob: mob.set_level(level.get_value()))
+        gyroid_label = Text(
+            "Gyroid level set: level moves from -0.9 to 0.9", font_size=24,
+        )
+        gyroid_label.to_edge(DOWN)
+        gyroid_label.fix_in_frame()
+
+        self.play(FadeOut(knot), FadeOut(knot_label), run_time=1)
+        self.play(FadeIn(gyroid), FadeIn(gyroid_label), run_time=1)
+        self.play(level.animate.set_value(0.9), run_time=5, rate_func=smooth)
+        self.play(level.animate.set_value(-0.9), run_time=4, rate_func=smooth)
+        self.wait(1)
+
+
 class Blank(ThreeDScene):
     """Blank scene"""
     def construct(self):

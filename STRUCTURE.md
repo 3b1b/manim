@@ -112,6 +112,7 @@ that animations and updaters can change.
 | `mobject/changing.py` | Dynamic boundaries and traced paths. |
 | `mobject/fractals.py` | Fractal mobjects. |
 | `mobject/functions.py` | Function-backed mobject helpers. |
+| `mobject/implicit_surface.py` | `ImplicitSurface`: marching cubes on `f(x, y, z) = level`, triangle-list surface mode, and the in-memory mesh cache. |
 | `mobject/boolean_ops.py` | Vector path union, difference, intersection, and exclusion. |
 | `mobject/shape_matchers.py` | Helper shapes positioned around or across other shapes, such as surrounding rectangles and crosses. |
 | `mobject/style.py` | Reusable style modifiers, including Drawn, Cartoon, Colored Pencil, and fragment-shader styles, plus ordered `Theme` composition. |
@@ -165,6 +166,7 @@ implement those hooks or compose existing animations.
 | --- | --- |
 | `camera/camera.py` | 2D/3D cameras, frame capture, render targets, and resizing. |
 | `camera/camera_frame.py` | The camera's movable frame mobject and orientation/zoom state. |
+| `camera/keyframes.py` | Camera keyframe track: poses at scene times with smooth interpolation, applied from scene time. |
 | `camera/__init__.py` | Package marker. |
 
 #### `phanimlib/renderer/`: GPU drawing and post-processing
@@ -262,6 +264,8 @@ with the Python-side bind groups.
 | `tests/test_space_ops.py` | 3D and vector math checks. |
 | `tests/test_coordinate_systems.py` | Coordinate-system behavior checks. |
 | `tests/test_field_lines.py` | `FieldLines` integration, bounds, determinism and style checks. |
+| `tests/test_camera_keyframes.py` | Camera keyframe track: holds, interpolation, angle wrapping and unused channels. |
+| `tests/test_implicit_surface.py` | `ImplicitSurface` extraction, winding, watertightness, level changes, empty fields, and mesh cache. |
 | `tests/scenes.py` | Scene fixtures used by development checks. |
 | `tests/preview_window.py` | Preview-window diagnostic. |
 | `tests/render_compare.py` | Render comparison helper. |

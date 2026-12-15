@@ -70,13 +70,15 @@ dependency group, and no test job in CI.
 uv run python -m unittest discover -s tests
 ```
 
-25 tests, about 7 seconds, no GPU and no window needed. Sources:
+48 tests, about 7 seconds, no GPU and no window needed. Sources:
 
 - `tests/test_timeline.py`
 - `tests/test_sounds.py`
 - `tests/test_space_ops.py`
 - `tests/test_coordinate_systems.py`
 - `tests/test_field_lines.py`
+- `tests/test_camera_keyframes.py`
+- `tests/test_implicit_surface.py`
 
 Other files in `tests/` are manual checks: `preview_window.py`,
 `render_compare.py`, `readback.py`, `bounding_box.py`, `surface_order.py`.
@@ -152,6 +154,7 @@ cd docs && make html
   out of commits.
 - Match the style of the nearest code. Keep new behaviour beside the closest
   existing feature.
+- When a there's a big feature or process involved, write a detailed step by step plan in PLAN.md, and ask the user to revise it and confirm.
 
 # After doing a change
 
@@ -160,3 +163,13 @@ Changes to the project structure should also introduce an update to STRUCTURE.md
 When new behaviour that is important to keep in mind for future changes is introduced, add it to the next section
 
 # Behavioural notes and side effects
+
+- `ImplicitSurface` is a `Surface` whose shader resolution stays `(0, 0)`. That is
+  the triangle-list mode of `surface_mesh.wgsl`: each record is one triangle
+  corner and `verts_per_record = 1`. Its own sampling grid lives in
+  `grid_resolution`, not in `uniforms["resolution"]`. Do not set the uniform to
+  the sampling resolution or the shader will read the triangle data as a grid.
+- Extracted implicit meshes are kept in a class-level bounded cache on
+  `ImplicitSurface`, keyed by a hash of the sampled field and the sampling box.
+  Anything that changes the extraction inputs must be included in `_mesh_key`.
+ 

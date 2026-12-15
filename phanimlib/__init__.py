@@ -44,6 +44,7 @@ from phanimlib.mobject.fractals import *
 from phanimlib.mobject.frame import *
 from phanimlib.mobject.functions import *
 from phanimlib.mobject.geometry import *
+from phanimlib.mobject.implicit_surface import *
 from phanimlib.mobject.interactive import *
 from phanimlib.mobject.matrix import *
 from phanimlib.mobject.mobject import *
