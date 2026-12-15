@@ -16,6 +16,8 @@ Features over Manim:
 - Upgraded library requirements to fix ManimGL's requirement of "setuptools<81" among others
 - Convenience functions like automatically making the camera face an object
 - Typst support (ManimCE has it but ManimGL does not)
+- Support for Implicit surfaces
+- Camera keyframes for cinematic background movement
 
 More technical info on all that in [USAGE.md](https://github.com/jxqu3/phanim/blob/master/USAGE.md)
 

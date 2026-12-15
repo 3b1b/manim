@@ -28,6 +28,10 @@ Would require a whole new module, but could make the library more appealing (rig
 
 ## Small additions
 
+- [] Hability to play an animation asynchronously (without waiting for it to end)
+- [] Input and interactivity API for easy interactive stuff
+- [] Slides mode 
 
 ## ToDo
-[ ] Double check performance of the new FieldLines
+- [] Double check performance of the new FieldLines
+- [] Improve the support of typst 
