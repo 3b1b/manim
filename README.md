@@ -2,7 +2,7 @@
 
 # Phanim
 Phanim is a fork of Grant Sanderson's Manim with a few changes to make cooler physics animations (hence the name).
-Features over Manim:
+Sine features over Manim:
 - Timeline
 - Hot reloading on file save
 - Audio synced to timeline for easy voiceover synchronization `self.add_sound("sound.wav")`
@@ -11,7 +11,7 @@ Features over Manim:
 - Quickly make shaders for objects (fragment and vertex!)
 - Post processing effects
 - Bloom (looks nice) `self.add_bloom(intensity=3.0, threshold=0.52, radius=5.0)`
-- Zones
+- Zones system (easy animation of multiple concepts in one single scene)
 - Styles and themes for objects 
 - Upgraded library requirements to fix ManimGL's requirement of "setuptools<81" among others
 - Convenience functions like automatically making the camera face an object
@@ -20,6 +20,7 @@ Features over Manim:
 - Camera keyframes for cinematic background movement
 - Ability to play animations in the background without waiting for them to finish
 - Slides! Integrated with scenes for easy animation of slides!
+- Field Lines
 
 More technical info on all that in [USAGE.md](https://github.com/jxqu3/phanim/blob/master/USAGE.md)
 
