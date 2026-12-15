@@ -858,26 +858,33 @@ class SpaceSkyboxExample(ThreeDScene):
         self.wait(12)
 
 
-class PosterizeExample(Scene):
+class PosterizeExample(ThreeDScene):
     """Show a full-frame color quantization effect in the post-processing chain."""
 
     def construct(self):
-        self.add_post_processing_effect(Posterize(levels=4))
-        background = Rectangle(
-            width=FRAME_WIDTH,
-            height=FRAME_HEIGHT,
-            fill_color=Color("#14243a"),
-            fill_opacity=1,
-            stroke_width=0,
-        )
+        self.add(SpaceSkybox())
+        self.camera_face([0,0,0], direction=OUT)
+        posterize = self.add_post_processing_effect(Posterize(levels=4))
         warm = Circle(radius=1.6, fill_color=Color("#ff754a"), fill_opacity=1)
         cool = Square(side_length=2.4, fill_color=Color("#28c5bd"), fill_opacity=1)
         warm.shift(LEFT * 2.2)
         cool.shift(RIGHT * 2.2)
         title = Text("POSTERIZE", font_size=54, color=WHITE).to_edge(UP)
-        self.add(background, warm, cool, title)
-        self.play(warm.animate.scale(1.15), cool.animate.rotate(PI / 6), run_time=2)
-        self.wait(3)
+        self.add(warm, cool, title)
+        levels = ValueTracker(4.0)
+        levels.add_updater(
+            lambda t: posterize.set_levels(max(2, round(t.get_value()))),
+        )
+        self.add(levels)
+        self.play(
+            warm.animate.scale(1.15),
+            cool.animate.rotate(PI / 6),
+            levels.animate.set_value(2.0),
+            run_time=2,
+        )
+        self.play(levels.animate.set_value(8.0), run_time=2)
+        self.play(levels.animate.set_value(4.0), run_time=1)
+        self.wait(1.5)
 
 
 class FireShader(ShaderStyle):
