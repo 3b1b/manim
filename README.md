@@ -18,6 +18,7 @@ Features over Manim:
 - Typst support (ManimCE has it but ManimGL does not)
 - Support for Implicit surfaces
 - Camera keyframes for cinematic background movement
+- Ability to play animations in the background without waiting for them to finish
 
 More technical info on all that in [USAGE.md](https://github.com/jxqu3/phanim/blob/master/USAGE.md)
 

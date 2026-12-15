@@ -28,7 +28,7 @@ Would require a whole new module, but could make the library more appealing (rig
 
 ## Small additions
 
-- [] Ability to play an animation asynchronously (without waiting for it to end) (`self.play_bg()`)
+- [x] Ability to play an animation asynchronously (without waiting for it to end) (`self.play_bg()`)
 - [] Input and interactivity API for easy interactive stuff
 - [] Slides mode 
 - [x] Ability to animate Styles and PostProcessing Effects' parameters

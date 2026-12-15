@@ -135,6 +135,7 @@ class Scene(object):
         self._themed_members: set[Mobject] = set()
         self.num_plays: int = 0
         self.time: float = 0
+        self._background_animations = []
         self.skip_time: float = 0
         self.original_skipping_status: bool = self.skip_animations
         self.undo_stack = []
@@ -210,6 +211,7 @@ class Scene(object):
         self.timeline.begin_recording()
         try:
             self.construct()
+            self._finish_background_animations()
             self.timeline.finish_recording()
             if self._reload_state is not None:
                 reload_state = self._reload_state
@@ -226,6 +228,7 @@ class Scene(object):
                     self.timeline.pause()
             self.interact()
         except EndScene:
+            self._finish_background_animations()
             self.timeline.finish_recording()
         except KeyboardInterrupt:
             # Get rid keyboard interupt symbols
@@ -315,6 +318,7 @@ class Scene(object):
     def update_frame(self, dt: float = 0, force_draw: bool = False) -> None:
         self.check_for_source_reload()
         self.increment_time(dt)
+        self._progress_background_animations(dt)
         self.update_mobjects(dt)
         self.draw_frame(dt, force_draw)
 
@@ -821,6 +825,7 @@ class Scene(object):
                 animation.update_reference_mobjects(dt, frame_rate=self.camera.fps)
                 alpha = t / animation.run_time
                 animation.interpolate(alpha)
+            self._progress_background_animations(dt)
             # Updaters on the mobjects themselves have the last word, applied
             # on top of whatever the animations just interpolated
             self.update_mobjects(dt)
@@ -837,6 +842,33 @@ class Scene(object):
         # for the case of skipped animations, is handled by
         # progress_through_animations
         self.update_mobjects(0)
+
+    def _progress_background_animations(self, dt: float) -> None:
+        if not self._background_animations:
+            return
+        active = []
+        finished = []
+        for animation, elapsed in self._background_animations:
+            elapsed += dt
+            animation.update_reference_mobjects(dt, frame_rate=self.camera.fps)
+            run_time = animation.run_time
+            alpha = 1.0 if run_time <= 0 else min(elapsed / run_time, 1.0)
+            animation.interpolate(alpha)
+            if run_time <= 0 or elapsed >= run_time - 1e-9:
+                finished.append(animation)
+            else:
+                active.append((animation, elapsed))
+        self._background_animations = active
+        for animation in finished:
+            animation.finish()
+            animation.clean_up_from_scene(self)
+
+    def _finish_background_animations(self) -> None:
+        if not self._background_animations:
+            return
+        animations = [animation for animation, _ in self._background_animations]
+        self._background_animations = []
+        self.finish_animations(animations)
 
     @affects_mobject_list
     def play(
@@ -865,6 +897,28 @@ class Scene(object):
         self.finish_animations(animations)
         self.post_play()
 
+    def play_bg(
+        self,
+        *proto_animations: Animation | _AnimationBuilder,
+        run_time: float | None = None,
+        rate_func: Callable[[float], float] | None = None,
+        lag_ratio: float | None = None,
+    ) -> None:
+        """Start animations now and continue without waiting for them to end.
+
+        Background animations advance during later ``play`` and ``wait`` calls.
+        Any still running when ``construct`` ends jump to their final state.
+        """
+        if len(proto_animations) == 0:
+            log.warning("Called Scene.play_bg with no animations")
+            return
+        animations = list(map(prepare_animation, proto_animations))
+        for anim in animations:
+            anim.update_rate_info(run_time, rate_func, lag_ratio)
+        self.begin_animations(animations)
+        for animation in animations:
+            self._background_animations.append((animation, 0.0))
+
     def wait(
         self,
         duration: Optional[float] = None,
@@ -888,6 +942,7 @@ class Scene(object):
                 dt = t - last_t
                 last_t = t
                 self.increment_time(dt)
+                self._progress_background_animations(dt)
                 self.update_mobjects(dt)
                 self.timeline.record_frame()
                 self.draw_frame(dt)

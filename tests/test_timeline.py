@@ -5,9 +5,9 @@ from unittest.mock import patch
 import numpy as np
 
 from phanimlib.animation.fading import FadeOut
-from phanimlib.constants import RIGHT
+from phanimlib.constants import RIGHT, UP
 from phanimlib.event_keys import Keys, Mods
-from phanimlib.mobject.geometry import Square
+from phanimlib.mobject.geometry import Circle, Square
 from phanimlib.mobject.types.vectorized_mobject import VGroup
 from phanimlib.mobject.value_tracker import ValueTracker
 from phanimlib.scene.scene import Scene
@@ -232,6 +232,93 @@ class TimelineTests(unittest.TestCase):
         self.assertFalse(tl.show_overlay)
         scene.on_key_press(Keys.TAB, 0)
         self.assertTrue(tl.show_overlay)
+
+    def test_play_bg_runs_alongside_play_and_wait(self):
+        scene = Scene(
+            camera_config={"fps": 10},
+            file_writer_config={"write_to_movie": False, "quiet": True},
+        )
+        scene.timeline.begin_recording()
+        square = Square()
+        circle = Circle()
+        scene.add(square, circle)
+
+        scene.play_bg(
+            square.animate.shift(RIGHT * 4),
+            run_time=2.0,
+            rate_func=linear,
+        )
+        self.assertAlmostEqual(square.get_x(), 0.0, places=5)
+
+        scene.play(
+            circle.animate.shift(UP * 2),
+            run_time=1.0,
+            rate_func=linear,
+        )
+        self.assertAlmostEqual(square.get_x(), 2.0, places=2)
+        self.assertAlmostEqual(circle.get_y(), 2.0, places=2)
+
+        scene.wait(1.0)
+        self.assertAlmostEqual(square.get_x(), 4.0, places=2)
+        scene.wait(1.0)
+        self.assertAlmostEqual(square.get_x(), 4.0, places=2)
+
+    def test_play_bg_states_are_recorded_in_timeline(self):
+        scene = Scene(
+            camera_config={"fps": 10},
+            file_writer_config={"write_to_movie": False, "quiet": True},
+        )
+        scene.timeline.begin_recording()
+        square = Square()
+        scene.add(square)
+        scene.play_bg(
+            square.animate.shift(RIGHT * 4),
+            run_time=1.0,
+            rate_func=linear,
+        )
+        scene.wait(1.0)
+        scene.timeline.finish_recording()
+
+        scene.seek(0.5)
+        self.assertAlmostEqual(square.get_x(), 2.0, places=2)
+        scene.seek(0.0)
+        self.assertAlmostEqual(square.get_x(), 0.0, places=2)
+        scene.seek(1.0)
+        self.assertAlmostEqual(square.get_x(), 4.0, places=2)
+
+    def test_play_bg_finishes_and_removes_mobject(self):
+        scene = Scene(
+            camera_config={"fps": 10},
+            file_writer_config={"write_to_movie": False, "quiet": True},
+        )
+        scene.timeline.begin_recording()
+        square = Square()
+        scene.add(square)
+        scene.play_bg(FadeOut(square), run_time=1.0, rate_func=linear)
+
+        scene.wait(0.5)
+        self.assertIn(square, scene.mobjects)
+        scene.wait(0.5)
+        self.assertNotIn(square, scene.mobjects)
+
+    def test_unfinished_background_animation_finishes_at_scene_end(self):
+        scene = Scene(
+            camera_config={"fps": 10},
+            file_writer_config={"write_to_movie": False, "quiet": True},
+        )
+        scene.timeline.begin_recording()
+        square = Square()
+        scene.add(square)
+        scene.play_bg(
+            square.animate.shift(RIGHT * 4),
+            run_time=2.0,
+            rate_func=linear,
+        )
+        scene.wait(0.5)
+        self.assertAlmostEqual(square.get_x(), 1.0, places=2)
+
+        scene._finish_background_animations()
+        self.assertAlmostEqual(square.get_x(), 4.0, places=2)
 
     def test_headless_movie_export_disables_timeline_by_default(self):
         scene = Scene(

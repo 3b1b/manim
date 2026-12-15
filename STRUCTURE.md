@@ -82,7 +82,7 @@ surfaces inside `construct()` can briefly delay preview generation.
 
 | File | Purpose |
 | --- | --- |
-| `scene/scene.py` | Core `Scene` class: construct/play/wait, add/remove mobjects, camera helpers, zones, reload handling, sound placement, themes, and per-frame updates. Start here for changes to scene behavior. |
+| `scene/scene.py` | Core `Scene` class: construct/play/wait/play_bg, add/remove mobjects, camera helpers, zones, reload handling, sound placement, themes, and per-frame updates. Start here for changes to scene behavior. |
 | `scene/interactive_scene.py` | Interactive scene subclass and controls for camera and user interaction. |
 | `scene/timeline.py` | Timeline frames and segments, state snapshots, seeking, playback transport, live preview catch-up, and synchronization with preview audio. |
 | `scene/zone.py` | Zone groups and their `play()` shorthand; stores zone placement and camera-facing direction behavior. |
@@ -259,7 +259,7 @@ with the Python-side bind groups.
 
 | File | Purpose |
 | --- | --- |
-| `tests/test_timeline.py` | Timeline recording, playback, and seeking checks. |
+| `tests/test_timeline.py` | Timeline recording, background animation, playback, and seeking checks. |
 | `tests/test_sounds.py` | Sound utility and playback checks. |
 | `tests/test_space_ops.py` | 3D and vector math checks. |
 | `tests/test_coordinate_systems.py` | Coordinate-system behavior checks. |

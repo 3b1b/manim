@@ -70,7 +70,7 @@ dependency group, and no test job in CI.
 uv run python -m unittest discover -s tests
 ```
 
-57 tests, about 8 seconds, no GPU and no window needed. Sources:
+61 tests, about 8 seconds, no GPU and no window needed. Sources:
 
 - `tests/test_timeline.py`
 - `tests/test_sounds.py`
@@ -185,4 +185,11 @@ When new behaviour that is important to keep in mind for future changes is intro
   implement both methods or timeline seeking will not restore them. Style
   settings need no extra snapshot because they live in mobject uniforms and
   data, which `SceneState` already copies.
+- `Scene.play_bg(...)` starts background animations and returns at once. They
+  advance only inside `play`, `wait`, and `update_frame` through
+  `_progress_background_animations(dt)`, so any new frame loop must call it too.
+  `Scene.run()` calls `_finish_background_animations()` before
+  `timeline.finish_recording()`, so an animation still active when `construct`
+  ends jumps to its final state. Timeline seeking relies on per-frame mobject
+  snapshots, not on animation timers.
  

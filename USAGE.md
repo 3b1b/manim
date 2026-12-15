@@ -94,11 +94,33 @@ self.add(ProceduralSkybox(gradient_shader))
 ```
 
 `SpaceSkybox` inherits from `ProceduralSkybox` and supplies a star-and-nebula
-shader. `SpaceSkyboxExample` demonstrates it with a planet:
+shader. `SpaceSkyboxExample` demonstrates it with a planet whose orbit starts
+with `self.play_bg(...)`, so the title animation runs at the same time:
 
 ```powershell
 uv run phanim example_scenes.py SpaceSkyboxExample
 ```
+
+## Background animations
+
+`self.play_bg(...)` starts an animation and returns at once. Later `play` and
+`wait` calls move the background animation forward at the same time as the
+foreground animation. It takes the same arguments as `self.play(...)`,
+including `run_time`, `rate_func`, and `lag_ratio`:
+
+```python
+square = Square()
+circle = Circle().shift(UP * 2)
+self.add(square, circle)
+
+self.play_bg(square.animate.shift(RIGHT * 4), run_time=4)
+self.play(circle.animate.shift(DOWN * 2), run_time=1)
+self.wait(3)
+```
+
+Each timeline frame records the current state of the background animation, so
+seeking shows the same in-between states as a render. If `construct` ends while
+an animation is still running, the animation jumps to its final state.
 
 ## Post-processing effects
 

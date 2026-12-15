@@ -842,20 +842,32 @@ class StylesExample(Scene):
 
 
 class SpaceSkyboxExample(ThreeDScene):
-    """Show a shader-generated nebula and star field without an image asset."""
+    """Show a shader skybox and a planet orbiting in the background."""
 
     def construct(self):
         self.add(SpaceSkybox(star_density=2.0, nebula_strength=1.9, twinkle=0.5))
+        self.camera_face([0, 0, 0], direction=OUT+UP)
         planet = Sphere(
-            radius=1.35,
-            color=Color("#e87848"),
+            radius=0.6,
+            color=Color(GREEN),
             shading=(0.35, 0.25, 0.3),
             resolution=(48, 48),
         ).shift(OUT * 2.5)
         planet.rotate(20 * DEG, RIGHT)
         self.add(planet)
-        self.camera.frame.add_ambient_rotation(0.35 * DEG)
-        self.wait(12)
+        self.play_bg(
+            Rotating(
+                planet,
+                angle=TAU,
+                axis=UP,
+                about_point=ORIGIN,
+                run_time=12,
+                rate_func=linear,
+            ),
+        )
+        title = Text("SpaceSkybox", font_size=48, color=WHITE).to_edge(UP)
+        self.play(FadeIn(title), run_time=1.5)
+        self.wait(10.5)
 
 
 class PosterizeExample(ThreeDScene):
