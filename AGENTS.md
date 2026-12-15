@@ -204,6 +204,7 @@ When new behaviour that is important to keep in mind for future changes is intro
   which batches cubic approximation and stores results in `RAW_PATH_TO_POINTS`
   before transforms. `timeline.suspend_audio()` and `timeline.resume_audio()`
   are the public hooks `suspend_preview_audio_during_typst_work` uses.
+- `FieldLines` caches an affine coordinate mapping when the coordinate system is linear (`_affine_mapping`); nonlinear systems fall back to `c2p` and `p2c`. Integration keeps only active rows, reuses the RK4 first stage, batches forward and backward directions together, and writes to preallocated path buffers when small enough. Lines use `_smooth_path_points` directly, and arrows copy one `Arrow` template. Keep these fast paths equivalent to the generic behavior when changing `FieldLines`.
 - Slides live in `SceneTimeline.slides`. `Scene.slide(...)` marks a boundary
   before moving the camera to the given zone. Each `Slide` stores its own
   `end_state` snapshot, so still slides that share one scene time can be shown

@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import itertools as it
+import math
 
 import numpy as np
 from scipy.integrate import solve_ivp
 
 from phanimlib.constants import FRAME_HEIGHT, FRAME_WIDTH
+from phanimlib.constants import RIGHT
 from phanimlib.constants import DEFAULT_MOBJECT_COLOR
 from phanimlib.animation.indication import VShowPassingFlash
 from phanimlib.mobject.types.vectorized_mobject import VGroup
 from phanimlib.mobject.types.vectorized_mobject import VMobject
+from phanimlib.utils.bezier import approx_smooth_quadratic_bezier_handles
 from phanimlib.utils.bezier import interpolate
 from phanimlib.utils.bezier import inverse_interpolate
 from phanimlib.utils.color import get_colormap_list
@@ -18,6 +21,38 @@ from phanimlib.utils.color import rgb_to_color
 from phanimlib.utils.iterables import cartesian_product
 from phanimlib.utils.rate_functions import linear
 from phanimlib.utils.space_ops import get_norm
+
+
+def _smooth_path_points(points: np.ndarray) -> np.ndarray:
+    """Build a smooth quadratic path in one call, as set_points_smoothly does."""
+    anchors = np.asarray(points, dtype=float)
+    if len(anchors) <= 1:
+        return anchors
+    handles = 0.5 * (anchors[:-1] + anchors[1:])
+    if len(anchors) > 2:
+        tangent_out = handles - anchors[:-1]
+        tangent_in = anchors[1:] - handles
+        tangent_in_inner = tangent_in[:-1].copy()
+        tangent_in_inner[(tangent_out[:-1] == 0).all(1)] = 0.0
+        dots = (tangent_in_inner * tangent_out[1:]).sum(1)
+        norms = np.sqrt(
+            (tangent_in_inner ** 2).sum(1) * (tangent_out[1:] ** 2).sum(1)
+        )
+        is_smooth = bool((dots >= norms * math.cos(math.radians(1.0))).all())
+    else:
+        is_smooth = True
+    if not is_smooth:
+        handles = approx_smooth_quadratic_bezier_handles(anchors)
+        starts = anchors[:-1]
+        ends = anchors[1:]
+        false_ends = (starts == handles).all(1)
+        handles[false_ends] = 0.5 * (starts[false_ends] + ends[false_ends])
+        degenerate = (handles == ends).all(1)
+        handles[degenerate] = 0.5 * (starts[degenerate] + ends[degenerate])
+    points_array = np.empty((2 * len(anchors) - 1, 3), dtype=float)
+    points_array[0::2] = anchors
+    points_array[1::2] = np.asarray(handles).reshape(-1, 3)
+    return points_array
 
 from typing import TYPE_CHECKING
 
@@ -545,6 +580,7 @@ class FieldLines(VGroup):
         self.range_low = np.array([r[0] for r in ranges], dtype=float)
         self.range_high = np.array([r[1] for r in ranges], dtype=float)
         self.origin = coordinate_system.get_origin()
+        self._affine_mapping = self._build_affine_mapping()
 
         self.seed_coords = self.get_seed_coords(seeds, seed_filter)
         self.seed_points = self.coords_to_points(self.seed_coords)
@@ -582,11 +618,72 @@ class FieldLines(VGroup):
 
     # Field evaluation
 
+    def _build_affine_mapping(self):
+        """Cache a fast affine coordinate map when the system is linear."""
+        try:
+            dim = len(self.range_low)
+            spans = self.range_high - self.range_low
+            base = self.range_low.copy()
+            deltas = np.where(np.abs(spans) > 0, spans * 0.25, 1.0)
+            cs = self.coordinate_system
+
+            def c2p(coords):
+                result = np.asarray(cs.c2p(*np.asarray(coords).T), dtype=float)
+                if result.ndim == 1:
+                    result = result[np.newaxis, :]
+                return result
+
+            base_point = c2p(base[np.newaxis, :])[0]
+            basis = np.empty((3, dim), dtype=float)
+            for axis in range(dim):
+                probe = base.copy()
+                probe[axis] += deltas[axis]
+                basis[:, axis] = (c2p(probe[np.newaxis, :])[0] - base_point) / deltas[axis]
+
+            test_coords = np.vstack([
+                base + 0.5 * spans,
+                base + spans * np.linspace(0.2, 0.8, dim) + 0.1 * deltas,
+            ])
+            predicted_points = base_point + (test_coords - base) @ basis.T
+            actual_points = c2p(test_coords)
+            if not np.allclose(predicted_points, actual_points, rtol=1e-7, atol=1e-7):
+                return None
+
+            pinv = np.linalg.pinv(basis)
+            predicted_coords = base + (actual_points - base_point) @ pinv.T
+            raw_coords = cs.p2c(actual_points)
+            if isinstance(raw_coords, tuple):
+                actual_coords = np.stack(
+                    [np.asarray(column, dtype=float) for column in raw_coords],
+                    axis=-1,
+                )
+            else:
+                actual_coords = np.asarray(raw_coords, dtype=float)
+                if actual_coords.shape == (dim, len(actual_points)):
+                    actual_coords = actual_coords.T
+            if actual_coords.shape != predicted_coords.shape:
+                return None
+            if not np.allclose(predicted_coords, actual_coords, rtol=1e-7, atol=1e-7):
+                return None
+            basis_t = basis.T.copy()
+            pinv_t = pinv.T.copy()
+            point_offset = base_point - base @ basis_t
+            coord_offset = base - base_point @ pinv_t
+            return basis_t, pinv_t, point_offset, coord_offset
+        except Exception:
+            return None
+
     def coords_to_points(self, coords: np.ndarray) -> np.ndarray:
         """Convert an array of coordinates into an array of points."""
         if len(coords) == 0:
             return np.zeros((0, 3))
-        points = self.coordinate_system.c2p(*np.asarray(coords).T)
+        array = np.asarray(coords, dtype=float)
+        if array.ndim == 1:
+            array = array[np.newaxis, :]
+        if self._affine_mapping is not None:
+            basis_t, _, point_offset, _ = self._affine_mapping
+            return array @ basis_t + point_offset
+        points = self.coordinate_system.c2p(*array.T)
         points = np.asarray(points, dtype=float)
         if points.ndim == 1:
             points = points[np.newaxis, :]
@@ -597,16 +694,23 @@ class FieldLines(VGroup):
         points: np.ndarray,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Return unit directions, speeds and coordinates at the given points."""
-        coords = np.asarray(self.coordinate_system.p2c(points), dtype=float)
-        if coords.ndim == 1:
-            coords = coords[np.newaxis, :]
+        if self._affine_mapping is not None:
+            basis_t, pinv_t, _, coord_offset = self._affine_mapping
+            coords = points @ pinv_t + coord_offset
         else:
-            coords = coords.T
+            coords = np.asarray(self.coordinate_system.p2c(points), dtype=float)
+            if coords.ndim == 1:
+                coords = coords[np.newaxis, :]
+            else:
+                coords = coords.T
         out = np.asarray(self.func(coords), dtype=float)
         if out.ndim == 1:
             out = out[np.newaxis, :]
-        vectors = self.coords_to_points(out) - self.origin
-        speeds = np.linalg.norm(vectors, axis=1)
+        if self._affine_mapping is not None:
+            vectors = out @ basis_t
+        else:
+            vectors = self.coords_to_points(out) - self.origin
+        speeds = np.sqrt((vectors * vectors).sum(axis=1))
         units = np.zeros_like(vectors)
         np.true_divide(
             vectors,
@@ -636,48 +740,108 @@ class FieldLines(VGroup):
 
     # Integration
 
+    def _integrate_batch(
+        self,
+        initial_points: np.ndarray,
+        signs: np.ndarray,
+        step_abs: float,
+    ) -> tuple[list[np.ndarray], list[np.ndarray]]:
+        n_rows = len(initial_points)
+        units, speeds, _ = self.field_at_points(initial_points)
+        use_buffer = n_rows * (self.max_steps + 1) <= 2_000_000
+        if use_buffer:
+            path_buffer = np.empty(
+                (n_rows, self.max_steps + 1, initial_points.shape[1]), dtype=float,
+            )
+            magnitude_buffer = np.empty((n_rows, self.max_steps + 1), dtype=float)
+            counts = np.ones(n_rows, dtype=int)
+            path_buffer[:, 0] = initial_points
+            magnitude_buffer[:, 0] = speeds
+        else:
+            paths = [[point.copy()] for point in initial_points]
+            magnitudes = [[speed] for speed in speeds]
+
+        def collected() -> tuple[list[np.ndarray], list[np.ndarray]]:
+            if not use_buffer:
+                return (
+                    [np.array(path) for path in paths],
+                    [np.array(values) for values in magnitudes],
+                )
+            return (
+                [path_buffer[i, :counts[i]].copy() for i in range(n_rows)],
+                [magnitude_buffer[i, :counts[i]].copy() for i in range(n_rows)],
+            )
+
+        active_indices = np.flatnonzero(speeds > self.min_magnitude)
+        if len(active_indices) == 0:
+            return collected()
+
+        active_points = initial_points[active_indices]
+        active_signs = signs[active_indices]
+        active_k1 = units[active_indices].copy()
+        lengths = np.zeros(len(active_indices))
+
+        for _ in range(self.max_steps):
+            if len(active_indices) == 0:
+                break
+            signed_step = (step_abs * active_signs)[:, np.newaxis]
+            k2 = self.field_at_points(active_points + 0.5 * signed_step * active_k1)[0]
+            k3 = self.field_at_points(active_points + 0.5 * signed_step * k2)[0]
+            k4 = self.field_at_points(active_points + signed_step * k3)[0]
+            new_points = active_points + (signed_step / 6.0) * (
+                active_k1 + 2 * k2 + 2 * k3 + k4
+            )
+            units_new, speeds_new, coords = self.field_at_points(new_points)
+            keep = self.inside_ranges(coords) & (speeds_new > self.min_magnitude)
+            if self.max_length is not None:
+                keep &= lengths + step_abs <= self.max_length + 1e-12
+            if not keep.any():
+                break
+            kept = np.flatnonzero(keep)
+            if use_buffer:
+                global_kept = active_indices[kept]
+                positions = counts[global_kept]
+                path_buffer[global_kept, positions] = new_points[kept]
+                magnitude_buffer[global_kept, positions] = speeds_new[kept]
+                counts[global_kept] = positions + 1
+            else:
+                for local in kept:
+                    index = active_indices[local]
+                    paths[index].append(new_points[local])
+                    magnitudes[index].append(speeds_new[local])
+            active_indices = active_indices[keep]
+            active_points = new_points[keep]
+            active_signs = active_signs[keep]
+            active_k1 = units_new[keep]
+            lengths = lengths[keep] + step_abs
+
+        return collected()
+
     def integrate(self, step: float) -> tuple[list[np.ndarray], list[np.ndarray]]:
         """Move all seeds along the field. Returns point paths and magnitudes."""
         n_seeds = len(self.seed_points)
-        points = self.seed_points.copy()
-        # Copy the seeds: the batch below is changed in place
-        paths = [[point.copy()] for point in points]
-        magnitudes = [[speed] for speed in self.field_speeds(points)]
         if n_seeds == 0:
             return [], []
-
-        active = np.array([
-            speed > self.min_magnitude for speed in self.field_speeds(points)
-        ])
-        lengths = np.zeros(n_seeds)
-
-        for _ in range(self.max_steps):
-            if not active.any():
-                break
-            new_points = self.rk4_step(points, step)
-            _, speeds, coords = self.field_at_points(new_points)
-            keep = active & self.inside_ranges(coords) & (speeds > self.min_magnitude)
-            if self.max_length is not None:
-                keep &= lengths + abs(step) <= self.max_length + 1e-12
-            for index in np.nonzero(keep)[0]:
-                paths[index].append(new_points[index])
-                magnitudes[index].append(speeds[index])
-            lengths[keep] += abs(step)
-            points[keep] = new_points[keep]
-            active = keep
-
-        return (
-            [np.array(path) for path in paths],
-            [np.array(values) for values in magnitudes],
-        )
+        sign = 1.0 if step >= 0 else -1.0
+        signs = np.full(n_seeds, sign)
+        return self._integrate_batch(self.seed_points, signs, abs(step))
 
     def line_paths(self) -> tuple[list[np.ndarray], list[np.ndarray]]:
-        forward_paths, forward_magnitudes = self.integrate(abs(self.step_size))
         if not self.bidirectional:
-            return forward_paths, forward_magnitudes
+            return self.integrate(abs(self.step_size))
 
-        step = -abs(self.step_size)
-        back_paths, back_magnitudes = self.integrate(step)
+        n_seeds = len(self.seed_points)
+        if n_seeds == 0:
+            return [], []
+        initial_points = np.vstack([self.seed_points, self.seed_points])
+        signs = np.concatenate([np.ones(n_seeds), -np.ones(n_seeds)])
+        all_paths, all_magnitudes = self._integrate_batch(
+            initial_points, signs, abs(self.step_size)
+        )
+        forward_paths = all_paths[:n_seeds]
+        forward_magnitudes = all_magnitudes[:n_seeds]
+        back_paths = all_paths[n_seeds:]
+        back_magnitudes = all_magnitudes[n_seeds:]
         paths, magnitudes = [], []
         for forward, forward_values, back, back_values in zip(
             forward_paths, forward_magnitudes, back_paths, back_magnitudes
@@ -694,6 +858,8 @@ class FieldLines(VGroup):
         paths, magnitudes = self.line_paths()
         self.lines = VGroup()
         self.arrows = VGroup()
+        self._arrow_specs = []
+        line_template = VMobject()
 
         if self.color_by_magnitude and paths:
             values_to_rgbs = get_vectorized_rgb_gradient_function(
@@ -704,8 +870,8 @@ class FieldLines(VGroup):
 
         for path, values in zip(paths, magnitudes):
             points, kept_values = self.decimate(path, values)
-            line = VMobject()
-            line.set_points_smoothly(points)
+            line = line_template.copy()
+            line.set_points(_smooth_path_points(points))
             if values_to_rgbs is not None:
                 # Smoothing adds points, so resample the values onto the drawn points
                 n_points = len(line.get_points())
@@ -737,7 +903,8 @@ class FieldLines(VGroup):
         self.paths = paths
         self.magnitudes = magnitudes
         self.add(self.lines)
-        if len(self.arrows) > 0:
+        if self._arrow_specs:
+            self._build_arrows(values_to_rgbs)
             self.add(self.arrows)
 
     def decimate(
@@ -759,8 +926,6 @@ class FieldLines(VGroup):
         values: np.ndarray,
         values_to_rgbs: Optional[Callable],
     ) -> None:
-        from phanimlib.mobject.geometry import Arrow
-
         segments = np.linalg.norm(np.diff(path, axis=0), axis=1)
         arc = np.concatenate([[0.0], np.cumsum(segments)])
         total = arc[-1]
@@ -776,18 +941,55 @@ class FieldLines(VGroup):
             if norm < 1e-9:
                 continue
             direction = direction / norm
-            half = 0.5 * self.arrow_size * direction
-            if values_to_rgbs is not None:
-                color = rgb_to_color(values_to_rgbs(np.array([values[index]]))[0])
-            else:
-                color = self.arrow_color or self.stroke_color
-            self.arrows.add(Arrow(
-                path[index] - half,
-                path[index] + half,
-                buff=0,
-                fill_color=color,
-                thickness=self.arrow_thickness,
+            self._arrow_specs.append((
+                path[index].copy(),
+                direction,
+                values[index],
             ))
+
+    def _build_arrows(self, values_to_rgbs: Optional[Callable]) -> None:
+        from phanimlib.mobject.geometry import Arrow
+
+        centers = np.array([spec[0] for spec in self._arrow_specs])
+        directions = np.array([spec[1] for spec in self._arrow_specs])
+        if values_to_rgbs is not None:
+            magnitudes = np.array([spec[2] for spec in self._arrow_specs])
+            rgbs = values_to_rgbs(magnitudes)
+            colors = [rgb_to_color(rgb) for rgb in rgbs]
+        else:
+            fixed_color = self.arrow_color or self.stroke_color
+            colors = [fixed_color] * len(self._arrow_specs)
+
+        template_mob = Arrow(
+            np.zeros(3),
+            RIGHT * self.arrow_size,
+            buff=0,
+            fill_color=colors[0],
+            thickness=self.arrow_thickness,
+        )
+        template = template_mob.get_points().copy()
+        sides = np.cross(np.array([0.0, 0.0, 1.0]), directions)
+        side_norms = np.linalg.norm(sides, axis=1)
+        bad_sides = side_norms < 1e-8
+        if bad_sides.any():
+            sides[bad_sides] = np.cross(RIGHT, directions[bad_sides])
+            side_norms = np.linalg.norm(sides, axis=1)
+        sides /= side_norms[:, np.newaxis]
+        local = template[:, :2]
+        world = (
+            centers[:, np.newaxis, :]
+            + ((local[np.newaxis, :, 0] - 0.5 * self.arrow_size)[..., np.newaxis] * directions[:, np.newaxis, :])
+            + (local[np.newaxis, :, 1, np.newaxis] * sides[:, np.newaxis, :])
+        )
+
+        arrow_mobs = []
+        for points, color in zip(world, colors):
+            arrow = template_mob.copy()
+            arrow.set_points(points)
+            arrow.set_fill(color=color, opacity=1.0)
+            arrow.fill_color = color
+            arrow_mobs.append(arrow)
+        self.arrows.add(*arrow_mobs)
 
 
 class AnimatedStreamLines(VGroup):
