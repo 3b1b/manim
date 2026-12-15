@@ -26,11 +26,12 @@ It should not be too complex as that would be very hard to maintain, and at that
 ### Size: M-L
 Would require a whole new module, but could make the library more appealing (right now it's just a slightly cooler looking manim)
 
+- [] Input and interactivity API for easy interactive stuff Size: M
+
 ## Small additions
 
 - [x] Ability to play an animation asynchronously (without waiting for it to end) (`self.play_bg()`)
-- [] Input and interactivity API for easy interactive stuff
-- [] Slides mode 
+- [x] Slides mode 
 - [x] Ability to animate Styles and PostProcessing Effects' parameters
 
 ## ToDo

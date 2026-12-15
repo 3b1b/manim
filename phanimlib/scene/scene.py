@@ -86,6 +86,7 @@ class Scene(object):
         invert_zoom_scroll: bool = False,
         record_timeline: bool | None = None,
         show_timeline: bool = True,
+        slides_mode: bool = False,
     ):
         self.skip_animations = skip_animations
         self.always_update_mobjects = always_update_mobjects
@@ -97,6 +98,7 @@ class Scene(object):
         self.presenter_mode = presenter_mode
         self.default_wait_time = default_wait_time
         self.invert_zoom_scroll = invert_zoom_scroll
+        self.slides_mode = slides_mode
 
         self.camera_config = merge_dicts_recursively(
             manim_config.camera,         # Global default
@@ -267,14 +269,23 @@ class Scene(object):
         """
         if self.window is None:
             return
-        log.info(
-            "\nTips: Using the keys `d`, `f`, or `z` " +
-            "you can interact with the scene. " +
-            "Timeline: `space`/`p` play/pause, `0`/`home` rewind, " +
-            "`left`/`right` seek, `,`/`.` step, `[`/`]` segments, `tab` toggle bar. " +
-            "Press `command + q` or `esc` to quit"
-        )
+        if self.slides_mode:
+            log.info(
+                "\nTips: Slides mode. `right`/`space` next slide, `left` previous, " +
+                "`home`/`end` first/last, `tab` toggle bar. " +
+                "Press `command + q` or `esc` to quit"
+            )
+        else:
+            log.info(
+                "\nTips: Using the keys `d`, `f`, or `z` " +
+                "you can interact with the scene. " +
+                "Timeline: `space`/`p` play/pause, `0`/`home` rewind, " +
+                "`left`/`right` seek, `,`/`.` step, `[`/`]` segments, `tab` toggle bar. " +
+                "Press `command + q` or `esc` to quit"
+            )
         self.skip_animations = False
+        if self.slides_mode and self.timeline.slides:
+            self.timeline.show_slide(0, play=True)
         while not self.is_window_closing():
             self.timeline.step_interact()
 
@@ -424,6 +435,14 @@ class Scene(object):
             # while the remainder of construct() is still running.
             if self.window is not None:
                 self.window.poll_events()
+            return
+
+        if self.window is not None and self.slides_mode and self.timeline.is_live:
+            # Slides mode builds its timeline off-screen, then presents the first
+            # slide in Scene.interact(), instead of playing construct() live.
+            if self.is_window_closing():
+                raise EndScene()
+            self.window.poll_events()
             return
 
         if self.window is not None and min(self.window.get_size()) <= 0:
@@ -1139,8 +1158,9 @@ class Scene(object):
         name: str,
         direction: np.ndarray | None = None,
         run_time: float = 1.0,
+        animate: bool = True,
     ) -> None:
-        """Animate the camera to a zone, optionally choosing its viewing direction."""
+        """Move the camera to a zone, optionally choosing its viewing direction."""
         try:
             zone = self.zones[name]
         except KeyError:
@@ -1150,7 +1170,42 @@ class Scene(object):
             zone.get_zone_center(),
             run_time=run_time,
             direction=direction,
+            animate=animate,
         )
+
+    def slide(
+        self,
+        zone: str | None = None,
+        camera_direction: np.ndarray | None = None,
+        run_time: float = 1.0,
+        animate: bool = True,
+        label: str | None = None,
+        direction: np.ndarray | None = None,
+    ):
+        """Mark a new slide, then move the camera to ``zone`` when given.
+
+        ``camera_direction`` points from the zone toward the camera, as in
+        ``new_zone`` and ``camera_face``. ``direction`` is an alias for it.
+        """
+        view_direction = camera_direction if camera_direction is not None else direction
+        slide = self.timeline.mark_slide(
+            label=label if label is not None else (zone or ""),
+            zone=zone,
+        )
+        if zone is not None:
+            self.go_to_zone(
+                zone,
+                direction=view_direction,
+                run_time=run_time,
+                animate=animate,
+            )
+        return slide
+
+    def next_slide(self, play: bool = True) -> bool:
+        return self.timeline.next_slide(play=play)
+
+    def previous_slide(self, play: bool = False) -> bool:
+        return self.timeline.previous_slide(play=play)
 
     # Helpers for interactive development
 
@@ -1376,26 +1431,44 @@ class Scene(object):
         elif char == "p" and not (modifiers & Mods.ANY):
             self.timeline.toggle_play()
         elif (char == "0" or symbol == Keys.HOME) and not (modifiers & Mods.ANY):
-            self.timeline.rewind()
+            if self.slides_mode and self.timeline.slides:
+                self.timeline.show_slide(0, play=False)
+            else:
+                self.timeline.rewind()
         elif symbol == Keys.END and not (modifiers & Mods.ANY):
-            self.timeline.seek_to_end()
+            if self.slides_mode and self.timeline.slides:
+                self.timeline.show_slide(len(self.timeline.slides) - 1, play=False)
+            else:
+                self.timeline.seek_to_end()
         elif char == "," and not (modifiers & Mods.ANY):
             self.timeline.step(-1)
         elif char == "." and not (modifiers & Mods.ANY):
             self.timeline.step(1)
         elif char == "[" and not (modifiers & Mods.ANY):
-            self.timeline.previous_segment()
+            if self.slides_mode and self.timeline.slides:
+                self.timeline.previous_slide(play=False)
+            else:
+                self.timeline.previous_segment()
         elif char == "]" and not (modifiers & Mods.ANY):
-            self.timeline.next_segment()
+            if self.slides_mode and self.timeline.slides:
+                self.timeline.next_slide(play=True)
+            else:
+                self.timeline.next_segment()
         elif symbol == Keys.TAB and not (modifiers & Mods.ANY):
             self.timeline.toggle_overlay()
         elif symbol in (Keys.LEFT, Keys.RIGHT):
             if symbol == Keys.RIGHT and self.hold_on_wait:
                 self.hold_on_wait = False
             elif not getattr(self, "selection", None) and not (modifiers & (Mods.CTRL_OR_CMD | Mods.ALT)):
-                step_sec = 0.25 if (modifiers & Mods.SHIFT) else 1.0
-                delta = step_sec if symbol == Keys.RIGHT else -step_sec
-                self.timeline.seek(self.timeline.current_time + delta)
+                if self.slides_mode and self.timeline.slides:
+                    if symbol == Keys.RIGHT:
+                        self.timeline.next_slide(play=True)
+                    else:
+                        self.timeline.previous_slide(play=False)
+                else:
+                    step_sec = 0.25 if (modifiers & Mods.SHIFT) else 1.0
+                    delta = step_sec if symbol == Keys.RIGHT else -step_sec
+                    self.timeline.seek(self.timeline.current_time + delta)
 
     def on_resize(self, width: int, height: int) -> None:
         pass

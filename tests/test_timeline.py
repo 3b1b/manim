@@ -5,7 +5,7 @@ from unittest.mock import patch
 import numpy as np
 
 from phanimlib.animation.fading import FadeOut
-from phanimlib.constants import RIGHT, UP
+from phanimlib.constants import OUT, RIGHT, UP
 from phanimlib.event_keys import Keys, Mods
 from phanimlib.mobject.geometry import Circle, Square
 from phanimlib.mobject.types.vectorized_mobject import VGroup
@@ -25,6 +25,17 @@ class AnimatedDemoScene(Scene):
         self.play(self.tracker.animate.set_value(10.0), run_time=0.5, rate_func=linear)
         self.wait(0.5)
         self.play(FadeOut(sq), run_time=0.5)
+
+
+class SlideDemoScene(Scene):
+    def construct(self):
+        sq = Square()
+        self.sq = sq
+        self.add(sq)
+        self.slide(label="one")
+        self.play(sq.animate.shift(RIGHT * 2), run_time=0.5, rate_func=linear)
+        self.slide(label="two")
+        self.play(sq.animate.shift(RIGHT * 2), run_time=0.5, rate_func=linear)
 
 
 class TimelineTests(unittest.TestCase):
@@ -319,6 +330,81 @@ class TimelineTests(unittest.TestCase):
 
         scene._finish_background_animations()
         self.assertAlmostEqual(square.get_x(), 4.0, places=2)
+
+    def test_slide_markers_record_ranges_and_end_states(self):
+        scene = SlideDemoScene(
+            camera_config={"fps": 10},
+            file_writer_config={"write_to_movie": False, "quiet": True},
+            slides_mode=True,
+        )
+        scene.setup()
+        scene.timeline.begin_recording()
+        scene.construct()
+        scene.timeline.finish_recording()
+        tl = scene.timeline
+
+        self.assertEqual([s.label for s in tl.slides], ["one", "two"])
+        self.assertAlmostEqual(tl.slides[0].start_time, 0.0, places=5)
+        self.assertAlmostEqual(tl.slides[0].end_time, 0.5, places=5)
+        self.assertAlmostEqual(tl.slides[1].start_time, 0.5, places=5)
+        self.assertAlmostEqual(tl.slides[1].end_time, 1.0, places=5)
+
+        self.assertTrue(tl.show_slide(0, play=False))
+        self.assertAlmostEqual(scene.sq.get_x(), 2.0, places=2)
+        self.assertTrue(tl.next_slide(play=False))
+        self.assertAlmostEqual(scene.sq.get_x(), 4.0, places=2)
+        self.assertTrue(tl.previous_slide(play=False))
+        self.assertAlmostEqual(scene.sq.get_x(), 2.0, places=2)
+
+    def test_slide_zone_moves_camera_and_accepts_camera_direction(self):
+        class ZoneSlideScene(Scene):
+            def construct(self):
+                self.new_zone("one", move_camera=False)
+                self.new_zone("two", move_camera=False)
+                self.slide("one", run_time=0.2)
+                self.wait(0.2)
+                self.slide("two", camera_direction=OUT, run_time=0.2)
+                self.wait(0.2)
+
+        scene = ZoneSlideScene(
+            camera_config={"fps": 10},
+            file_writer_config={"write_to_movie": False, "quiet": True},
+        )
+        scene.setup()
+        scene.timeline.begin_recording()
+        scene.construct()
+        scene.timeline.finish_recording()
+
+        self.assertEqual(len(scene.timeline.slides), 2)
+        self.assertAlmostEqual(scene.timeline.slides[0].end_time, 0.4, places=5)
+        self.assertAlmostEqual(scene.timeline.slides[1].end_time, 0.8, places=5)
+        scene.timeline.seek_to_end()
+        target = scene.zones["two"].get_zone_center()
+        self.assertAlmostEqual(scene.frame.get_x(), target[0], places=2)
+
+    def test_slides_mode_pauses_at_slide_end_and_space_advances(self):
+        scene = SlideDemoScene(
+            camera_config={"fps": 10},
+            file_writer_config={"write_to_movie": False, "quiet": True},
+            slides_mode=True,
+        )
+        scene.setup()
+        scene.timeline.begin_recording()
+        scene.construct()
+        scene.timeline.finish_recording()
+        tl = scene.timeline
+
+        tl.show_slide(0, play=False)
+        tl.toggle_play()
+        self.assertTrue(tl.is_playing)
+        self.assertEqual(tl.current_slide, 1)
+
+        with patch("phanimlib.scene.timeline.time.time", return_value=tl._play_wall_start + 0.6):
+            with patch("phanimlib.scene.timeline.time.sleep"):
+                tl.step_interact()
+        self.assertFalse(tl.is_playing)
+        self.assertEqual(tl.current_slide, 1)
+        self.assertAlmostEqual(scene.sq.get_x(), 4.0, places=2)
 
     def test_headless_movie_export_disables_timeline_by_default(self):
         scene = Scene(

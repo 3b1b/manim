@@ -107,6 +107,11 @@ def parse_cli():
                  "space bar or right arrow is hit, like a slide show"
         )
         parser.add_argument(
+            "--slides",
+            action="store_true",
+            help="Preview in slides mode, stepping through self.slide() markers"
+        )
+        parser.add_argument(
             "-i", "--gif",
             action="store_true",
             help="Save the video as gif",
@@ -305,6 +310,7 @@ def update_scene_config(config: Dict, args: Namespace):
         start_at_animation_number=start,
         end_at_animation_number=end,
         presenter_mode=args.presenter_mode,
+        slides_mode=args.slides,
     )
     if args.leave_progress_bars:
         scene_config.leave_progress_bars = True

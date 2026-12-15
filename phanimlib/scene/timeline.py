@@ -33,6 +33,19 @@ class TimelineSegment:
     end_frame: int
 
 
+@dataclass
+class Slide:
+    """A named stretch of the timeline that starts at a Scene.slide() call."""
+    index: int
+    label: str
+    zone: str | None
+    start_time: float
+    start_frame: int
+    end_time: float
+    end_frame: int
+    end_state: SceneState | None = None
+
+
 class TimelineOverlay:
     """Fixed-in-frame transport bar with play/pause, rewind, and scrubbable seek bar."""
 
@@ -308,6 +321,9 @@ class SceneTimeline:
         self.frames: list[TimelineFrame] = []
         self.frame_times: list[float] = []
         self.segments: list[TimelineSegment] = []
+        self.slides: list[Slide] = []
+        self.current_slide: int = -1
+        self._active_slide: Slide | None = None
 
         self.current_index: int = -1
         self.is_playing: bool = False
@@ -391,13 +407,15 @@ class SceneTimeline:
         self.is_live = True
         self.is_playing = True
         self.manually_paused = False
-        self._sync_audio(playing=True)
+        # Slides mode builds the timeline off-screen and starts audio in interact().
+        self._sync_audio(playing=not self.scene.slides_mode)
         if self.enabled and not self.scene.skip_animations:
             self.record_frame()
 
     def finish_recording(self) -> None:
         if self.enabled and not self.scene.skip_animations:
             self.record_frame(force=True)
+        self._close_active_slide()
         self.is_live = False
         self.is_playing = False
         self._sync_audio(playing=False)
@@ -429,6 +447,120 @@ class SceneTimeline:
                 )
             )
             self._active_segment_start_time = None
+
+    def mark_slide(self, label: str = "", zone: str | None = None) -> Slide:
+        """Record a new slide boundary at the current scene time."""
+        from phanimlib.scene.scene import SceneState
+
+        now = float(self.scene.time)
+        if self.enabled and not self.scene.skip_animations:
+            self.record_frame(force=True)
+        last_frame = max(0, len(self.frames) - 1)
+        state = None
+        if self.enabled and not self.scene.skip_animations:
+            if self.frames and abs(self.frames[-1].time - now) < 1e-9:
+                state = self.frames[-1].state
+            else:
+                state = SceneState(
+                    self.scene,
+                    ignore=self.scene.get_timeline_ignored_mobjects(),
+                )
+        first_time = self.frames[0].time if self.frames else now
+        if not self.slides and now > first_time + 1e-9:
+            # Content before the first marker still forms a slide of its own.
+            self.slides.append(Slide(
+                index=0,
+                label="",
+                zone=None,
+                start_time=first_time,
+                start_frame=0,
+                end_time=now,
+                end_frame=last_frame,
+                end_state=state,
+            ))
+        if self._active_slide is not None:
+            self._active_slide.end_time = now
+            self._active_slide.end_frame = last_frame
+            self._active_slide.end_state = state
+        slide = Slide(
+            index=len(self.slides),
+            label=label,
+            zone=zone,
+            start_time=now,
+            start_frame=last_frame,
+            end_time=now,
+            end_frame=last_frame,
+        )
+        self.slides.append(slide)
+        self._active_slide = slide
+        return slide
+
+    def _close_active_slide(self) -> None:
+        if self._active_slide is None:
+            return
+        last_frame = max(0, len(self.frames) - 1)
+        state = self.frames[-1].state if self.frames else None
+        self._active_slide.end_time = float(self.scene.time)
+        self._active_slide.end_frame = last_frame
+        self._active_slide.end_state = state
+        self._active_slide = None
+
+    def _slide_index_for_time(self, time_value: float) -> int:
+        index = 0
+        for slide in self.slides:
+            if slide.start_time <= time_value + 1e-9:
+                index = slide.index
+            else:
+                break
+        return index
+
+    def show_slide(self, index: int, play: bool = False) -> bool:
+        """Show a slide, optionally playing its animation up to its end."""
+        if not self.slides:
+            return False
+        idx = int(np.clip(index, 0, len(self.slides) - 1))
+        slide = self.slides[idx]
+        self.current_slide = idx
+        has_animation = slide.end_time > slide.start_time + 1e-6 and len(self.frames) > 1
+        if play and has_animation:
+            self.is_playing = False
+            self.manually_paused = False
+            start_frame = min(slide.start_frame, len(self.frames) - 1)
+            self.seek_frame(start_frame, sync_audio=True, reset_play_clock=False)
+            self.play()
+            return True
+        self.is_playing = False
+        self.manually_paused = True
+        if self.frames:
+            self.current_index = int(np.clip(
+                slide.end_frame, 0, len(self.frames) - 1,
+            ))
+        if slide.end_state is not None:
+            self.scene.restore_state(slide.end_state)
+            self.scene.update_mobjects(0)
+        elif self.frames:
+            self.seek_frame(
+                min(slide.end_frame, len(self.frames) - 1),
+                reset_play_clock=False,
+            )
+        self._sync_audio(playing=False)
+        self._note_window_event()
+        return True
+
+    def next_slide(self, play: bool = True) -> bool:
+        if not self.slides:
+            return False
+        target = 0 if self.current_slide < 0 else self.current_slide + 1
+        if target >= len(self.slides):
+            return False
+        return self.show_slide(target, play=play)
+
+    def previous_slide(self, play: bool = False) -> bool:
+        if not self.slides:
+            return False
+        if self.current_slide <= 0:
+            return self.show_slide(0, play=play)
+        return self.show_slide(self.current_slide - 1, play=play)
 
     def record_frame(self, force: bool = False) -> None:
         if not self.enabled or self.scene.skip_animations:
@@ -506,8 +638,25 @@ class SceneTimeline:
     def toggle_play(self) -> None:
         if self.is_playing:
             self.pause()
-        else:
+            return
+        if self.scene.slides_mode and self.slides:
+            if self.current_slide < 0:
+                self.show_slide(0, play=True)
+                return
+            slide = self.slides[self.current_slide]
+            at_slide_end = (
+                self.current_index >= slide.end_frame
+                or abs(self.current_time - slide.end_time) < 1e-6
+            )
+            if at_slide_end:
+                if self.current_slide + 1 < len(self.slides):
+                    self.show_slide(self.current_slide + 1, play=True)
+                else:
+                    self.show_slide(self.current_slide, play=True)
+                return
             self.play()
+            return
+        self.play()
 
     def rewind(self, duration: float | None = None) -> None:
         if not self.frames:
@@ -691,10 +840,27 @@ class SceneTimeline:
         if self.is_playing and self.frames:
             elapsed = (loop_start - self._play_wall_start) * self.playback_speed
             target_time = self._play_anchor_time + elapsed
-            if target_time >= self.end_time:
-                if self.loop and len(self.frames) > 1:
+            limit_time = self.end_time
+            limit_index = len(self.frames) - 1
+            if self.scene.slides_mode and self.slides:
+                if self.current_slide < 0:
+                    self.current_slide = self._slide_index_for_time(
+                        self._play_anchor_time,
+                    )
+                slide = self.slides[self.current_slide]
+                limit_time = min(limit_time, slide.end_time)
+                limit_index = min(slide.end_frame, len(self.frames) - 1)
+            if target_time >= limit_time:
+                if limit_time < self.end_time - 1e-9:
+                    # Slides mode pauses when the current slide finishes.
+                    self.seek_frame(limit_index, reset_play_clock=False)
+                    self.is_playing = False
+                    self._sync_audio(playing=False)
+                elif self.loop and len(self.frames) > 1:
                     self.seek_frame(0)
                     self._reset_play_clock()
+                    if self.scene.slides_mode and self.slides:
+                        self.current_slide = 0
                 else:
                     self.seek_frame(
                         len(self.frames) - 1,

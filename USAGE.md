@@ -122,6 +122,47 @@ Each timeline frame records the current state of the background animation, so
 seeking shows the same in-between states as a render. If `construct` ends while
 an animation is still running, the animation jumps to its final state.
 
+## Slides
+
+Mark each slide with `self.slide()`. Pass a zone name to move the camera to
+that zone at the start of the slide, without a separate `go_to_zone` call:
+
+```python
+class Lesson(Scene):
+    def construct(self):
+        first = self.new_zone("first", move_camera=False)
+        first.add(Text("First slide"))
+        second = self.new_zone("second", move_camera=False)
+        second.add(Text("Second slide"))
+
+        self.slide("first")
+        self.wait(1)
+        self.slide("second", camera_direction=OUT, run_time=1.0)
+        self.wait(1)
+```
+
+`self.slide(zone=None, camera_direction=None, run_time=1.0, animate=True, label=None)`
+records a slide boundary at the current scene time. If `zone` is given, the
+camera moves to that zone with the same options as `go_to_zone`, and
+`camera_direction` sets the viewing direction. `direction` is an alias for
+`camera_direction`. Content before the first `self.slide()` call is kept as an
+implicit first slide.
+
+Preview the scene as a slide deck with `--slides`:
+
+```sh
+uv run phanim --slides path/to/scenes.py Lesson
+```
+
+In slides mode the scene builds its timeline off-screen, then the preview starts
+with the first slide and pauses at the end of each slide. It does not play the
+whole scene before you can navigate. `right` or `space` advances to the next
+slide, `left` goes to the previous slide, `home` and `end` go to the first and
+last slide, and `[` and `]` also step between slides. A slide with no animation
+is shown as a still.
+
+You can also call `self.next_slide()` and `self.previous_slide()` from code.
+
 ## Post-processing effects
 
 `PostProcessingEffect` is the base class for full-frame GPU effects. Add effects

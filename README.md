@@ -19,6 +19,7 @@ Features over Manim:
 - Support for Implicit surfaces
 - Camera keyframes for cinematic background movement
 - Ability to play animations in the background without waiting for them to finish
+- Slides! Integrated with scenes for easy animation of slides!
 
 More technical info on all that in [USAGE.md](https://github.com/jxqu3/phanim/blob/master/USAGE.md)
 

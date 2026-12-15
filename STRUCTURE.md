@@ -82,9 +82,9 @@ surfaces inside `construct()` can briefly delay preview generation.
 
 | File | Purpose |
 | --- | --- |
-| `scene/scene.py` | Core `Scene` class: construct/play/wait/play_bg, add/remove mobjects, camera helpers, zones, reload handling, sound placement, themes, and per-frame updates. Start here for changes to scene behavior. |
+| `scene/scene.py` | Core `Scene` class: construct/play/wait/play_bg, add/remove mobjects, camera helpers, zones, slides, reload handling, sound placement, themes, and per-frame updates. Start here for changes to scene behavior. |
 | `scene/interactive_scene.py` | Interactive scene subclass and controls for camera and user interaction. |
-| `scene/timeline.py` | Timeline frames and segments, state snapshots, seeking, playback transport, live preview catch-up, and synchronization with preview audio. |
+| `scene/timeline.py` | Timeline frames, segments and slide markers, state snapshots, seeking, playback transport, live preview catch-up, and synchronization with preview audio. |
 | `scene/zone.py` | Zone groups and their `play()` shorthand; stores zone placement and camera-facing direction behavior. |
 | `scene/scene_file_writer.py` | Collects rendered frames and audio, writes output files, and combines media for movie rendering. |
 | `scene/scene_embed.py` | Embedding scenes into other scenes and checkpoint/state support used by interactive embedding. |

@@ -192,4 +192,13 @@ When new behaviour that is important to keep in mind for future changes is intro
   `timeline.finish_recording()`, so an animation still active when `construct`
   ends jumps to its final state. Timeline seeking relies on per-frame mobject
   snapshots, not on animation timers.
+- Slides live in `SceneTimeline.slides`. `Scene.slide(...)` marks a boundary
+  before moving the camera to the given zone. Each `Slide` stores its own
+  `end_state` snapshot, so still slides that share one scene time can be shown
+  without extra timeline frames. `--slides` sets `Scene.slides_mode`; playback
+  pauses at each slide's `end_time`, and slide keys use
+  `SceneTimeline.show_slide`, `next_slide` and `previous_slide`. While
+  `timeline.is_live` is true, slides mode skips preview drawing and pacing in
+  `draw_frame`, so `construct()` records the timeline quickly and the preview
+  enters presentation directly in `Scene.interact()`.
  
