@@ -109,7 +109,7 @@ def parse_cli():
         parser.add_argument(
             "--slides",
             action="store_true",
-            help="Preview in slides mode, stepping through self.slide() markers"
+            help="Preview in slides mode, stepping through self.add_slide() markers"
         )
         parser.add_argument(
             "-i", "--gif",

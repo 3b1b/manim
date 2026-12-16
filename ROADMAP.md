@@ -32,10 +32,15 @@ TODO: Plan this out
 ## Physics-based Lighting
 TODO: Plan this too
 This could need a big rewrite of the rendering pipeline and performance could be bad. Might need to consider a full rewrite in another language at this point? 
-This would allow for cooler physics
+This would allow for cooler physics animations though
 
 ## Optics visualization MObjects
 MObjects to visualize optics concepts. TODO: elaborate
+
+## GPU-accelerated MObjects
+Field lines are currently not realtime-renderable. They are too slow, and CPU is not enough for them.
+A long-term goal could be implementing a way to GPU-accelerate complex MObjects like Field Lines.
+This would involve a big restructure and a system to convert python expressions into wgsl shaders.
 
 ## Small additions
 

@@ -1015,15 +1015,17 @@ class FieldLinesExample(Scene):
                 y / r1 - y / r2,
             ], axis=-1)
 
-        field_lines = always_redraw(lambda: FieldLines(
+        field_lines = FieldLines(
             dipole,
             axes,
-            density=0.5,
+            density=0.6,
             step_size=0.1,
             color_by_magnitude=True,
             arrow_spacing=1.5,
             stroke_width=2.0,
-        ))
+        )
+        field_lines.add_updater(lambda mob: mob.refresh())
+
 
         self.add(axes)
         self.play(ShowCreation(field_lines), run_time=1)
@@ -1135,11 +1137,11 @@ class SlidesExample(Scene):
     """
 
     def construct(self):
-        intro = self.new_zone("intro", move_camera=False)
-        self.slide("intro")
+        intro = self.add_zone("intro", move_camera=False)
+        self.add_slide("intro")
         title = Text("Slides", font_size=72, color=WHITE)
         subtitle = Text(
-            "Mark each slide with self.slide()",
+            "Mark each slide with self.add_slide()",
             font_size=28,
             color=GREY_A,
         )
@@ -1148,15 +1150,15 @@ class SlidesExample(Scene):
         self.play(Write(title), FadeIn(subtitle, shift=UP * 0.3), run_time=1.2)
         self.wait(0.6)
 
-        second = self.new_zone("second", move_camera=False)
-        self.slide("second", camera_direction=OUT, run_time=0.8)
+        second = self.add_zone("second", move_camera=False)
+        self.add_slide("second", camera_direction=OUT, run_time=0.8)
         shapes = VGroup(
             Square(side_length=1.2, color=GREEN_C, fill_opacity=0.35).shift(LEFT * 2),
             Circle(radius=0.8, color=BLUE_C, fill_opacity=0.35),
             Triangle(color=YELLOW_C, fill_opacity=0.35).shift(RIGHT * 2),
         )
         label = Text(
-            "self.slide(\"second\", camera_direction=OUT)",
+            "self.add_slide(\"second\", camera_direction=OUT)",
             font_size=30,
             color=WHITE,
         ).shift(DOWN * 2.2)
@@ -1171,8 +1173,8 @@ class SlidesExample(Scene):
         self.play(Rotate(shapes, PI / 2), run_time=0.8)
         self.wait(0.4)
 
-        third = self.new_zone("third", move_camera=False)
-        self.slide(
+        third = self.add_zone("third", move_camera=False)
+        self.add_slide(
             "third",
             camera_direction=OUT,
             run_time=0.8,
@@ -1194,7 +1196,7 @@ class SlidesExample(Scene):
         self.play(FadeOut(frame), FadeOut(third_label), run_time=0.5)
 
         # A slide without a zone keeps the camera where it is.
-        self.slide(label="Finale")
+        self.add_slide(label="Finale")
         finale = Text(
             "Use --slides to present\nArrow keys move between slides",
             font_size=34,
@@ -1203,6 +1205,32 @@ class SlidesExample(Scene):
         third.add(finale)
         self.play(Write(finale), run_time=1.0)
         self.wait(1.0)
+
+class ZonesAndSubzones(ThreeDScene):
+    def construct(self):
+        self.add(SpaceSkybox())
+        self.add_bloom(threshold=0.75, intensity=0.7, radius=4)
+        self.camera.set_lighting(
+            ambient_intensity=0.16,
+            fill=Light([8, 2, 5], color=BLUE_A, intensity=0.2),
+            rim=Light([-4, -8, 6], color=WHITE, intensity=0.35),
+        )
+        zone1 = self.add_zone("zone1")
+        zone1.play(ShowCreation(Sphere(radius=1, color=BLUE, resolution=(32, 32)).shift(DOWN * 2.2)))
+        zone1.play(DrawBorderThenFill(Text("zone 1")))
+        self.wait(1)
+        zone2 = self.add_zone("zone2")
+        zone2.play(DrawBorderThenFill(Text("zone 2")))
+        self.wait(1)
+        subzone1 = zone2.add_subzone(scale=2, offset=LEFT+DOWN)
+        subzone1.play(DrawBorderThenFill(Text("subzone 1")))
+        subzone2 = zone2.add_subzone(scale=2, offset=RIGHT+DOWN)
+        subzone2.play(DrawBorderThenFill(Text("subzone 2").to_edge(UP)))
+
+        self.go_to_zone("zone1")
+        self.wait(2)
+
+        
 
 class TypstStress(Scene):
     """Stress test for Typst rendering"""

@@ -35,7 +35,7 @@ class TimelineSegment:
 
 @dataclass
 class Slide:
-    """A named stretch of the timeline that starts at a Scene.slide() call."""
+    """A named stretch of the timeline that starts at a Scene.add_slide() call."""
     index: int
     label: str
     zone: str | None

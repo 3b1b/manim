@@ -4,10 +4,10 @@ from unittest.mock import patch
 
 import numpy as np
 
-from phanimlib.animation.fading import FadeOut
-from phanimlib.constants import OUT, RIGHT, UP
+from phanimlib.animation.fading import FadeIn, FadeOut
+from phanimlib.constants import LEFT, ORIGIN, OUT, RIGHT, UP
 from phanimlib.event_keys import Keys, Mods
-from phanimlib.mobject.geometry import Circle, Square
+from phanimlib.mobject.geometry import Circle, Dot, Square
 from phanimlib.mobject.types.vectorized_mobject import VGroup
 from phanimlib.mobject.value_tracker import ValueTracker
 from phanimlib.scene.scene import Scene
@@ -32,9 +32,9 @@ class SlideDemoScene(Scene):
         sq = Square()
         self.sq = sq
         self.add(sq)
-        self.slide(label="one")
+        self.add_slide(label="one")
         self.play(sq.animate.shift(RIGHT * 2), run_time=0.5, rate_func=linear)
-        self.slide(label="two")
+        self.add_slide(label="two")
         self.play(sq.animate.shift(RIGHT * 2), run_time=0.5, rate_func=linear)
 
 
@@ -359,11 +359,11 @@ class TimelineTests(unittest.TestCase):
     def test_slide_zone_moves_camera_and_accepts_camera_direction(self):
         class ZoneSlideScene(Scene):
             def construct(self):
-                self.new_zone("one", move_camera=False)
-                self.new_zone("two", move_camera=False)
-                self.slide("one", run_time=0.2)
+                self.add_zone("one", move_camera=False)
+                self.add_zone("two", move_camera=False)
+                self.add_slide("one", run_time=0.2)
                 self.wait(0.2)
-                self.slide("two", camera_direction=OUT, run_time=0.2)
+                self.add_slide("two", camera_direction=OUT, run_time=0.2)
                 self.wait(0.2)
 
         scene = ZoneSlideScene(
@@ -381,6 +381,180 @@ class TimelineTests(unittest.TestCase):
         scene.timeline.seek_to_end()
         target = scene.zones["two"].get_zone_center()
         self.assertAlmostEqual(scene.frame.get_x(), target[0], places=2)
+
+    def test_zone_and_subzone_default_view_direction_is_out(self):
+        class DefaultDirectionScene(Scene):
+            def construct(self):
+                self.expected_out = self._orientation_for_view_direction(OUT).as_matrix()
+                self.frame.set_orientation(self._orientation_for_view_direction(UP))
+                self.zone = self.add_zone("main", run_time=0.01)
+                self.zone_orientation = self.frame.get_orientation().as_matrix().copy()
+                self.frame.set_orientation(self._orientation_for_view_direction(UP))
+                self.go_to_zone("main", animate=False)
+                self.go_zone_orientation = self.frame.get_orientation().as_matrix().copy()
+                self.frame.set_orientation(self._orientation_for_view_direction(UP))
+                self.sub = self.zone.add_subzone(
+                    1.5, ORIGIN, name="detail", run_time=0.01,
+                )
+                self.sub_orientation = self.frame.get_orientation().as_matrix().copy()
+                self.frame.set_orientation(self._orientation_for_view_direction(UP))
+                self.go_to_subzone(self.sub, animate=False)
+                self.go_sub_orientation = self.frame.get_orientation().as_matrix().copy()
+
+        scene = DefaultDirectionScene(
+            camera_config={"fps": 10},
+            file_writer_config={"write_to_movie": False, "quiet": True},
+        )
+        scene.setup()
+        scene.timeline.begin_recording()
+        scene.construct()
+        scene.timeline.finish_recording()
+
+        np.testing.assert_allclose(scene.zone_orientation, scene.expected_out, atol=1e-6)
+        np.testing.assert_allclose(scene.go_zone_orientation, scene.expected_out, atol=1e-6)
+        np.testing.assert_allclose(scene.sub_orientation, scene.expected_out, atol=1e-6)
+        np.testing.assert_allclose(scene.go_sub_orientation, scene.expected_out, atol=1e-6)
+
+    def test_subzone_moves_camera_closer_with_same_direction(self):
+        class SubzoneScene(Scene):
+            def construct(self):
+                self.base_height = self.frame.get_height()
+                self.zone = self.add_zone("main", move_camera=False)
+                self.zone.add(Square())
+                self.base_center = self.frame.get_center().copy()
+                self.base_camera = self.frame.get_implied_camera_location().copy()
+                self.base_orientation = self.frame.get_orientation().as_matrix().copy()
+                self.sub = self.zone.add_subzone(
+                    2.0, ORIGIN, name="close", run_time=0.1,
+                )
+                self.sub_center = self.frame.get_center().copy()
+                self.sub_camera = self.frame.get_implied_camera_location().copy()
+                self.sub_orientation = self.frame.get_orientation().as_matrix().copy()
+
+        scene = SubzoneScene(
+            camera_config={"fps": 10},
+            file_writer_config={"write_to_movie": False, "quiet": True},
+        )
+        scene.construct()
+
+        self.assertAlmostEqual(
+            scene.frame.get_height(), scene.base_height / 2, places=5,
+        )
+        np.testing.assert_allclose(scene.sub_center, scene.base_center, atol=1e-6)
+        np.testing.assert_allclose(
+            scene.sub_orientation, scene.base_orientation, atol=1e-6,
+        )
+        old_distance = np.linalg.norm(scene.base_camera - scene.base_center)
+        new_distance = np.linalg.norm(scene.sub_camera - scene.sub_center)
+        self.assertAlmostEqual(new_distance, old_distance / 2, places=5)
+        np.testing.assert_allclose(
+            scene.base_camera - scene.sub_camera,
+            np.array([0.0, 0.0, old_distance / 2]),
+            atol=1e-5,
+        )
+
+    def test_subzone_scales_children_added_with_add_and_play(self):
+        class ScalingScene(Scene):
+            def construct(self):
+                self.zone = self.add_zone("main", move_camera=False)
+                self.sub = self.zone.add_subzone(
+                    2.0, ORIGIN, name="close", move_camera=False,
+                )
+                self.added = Square(side_length=2.0).shift(RIGHT * 2)
+                self.sub.add(self.added)
+                self.nested = self.sub.add_subzone(
+                    2.0, ORIGIN, name="deep", move_camera=False,
+                )
+                self.played = Square(side_length=2.0).shift(RIGHT * 2)
+                self.nested.play(
+                    FadeIn(self.played), run_time=0.01, rate_func=linear,
+                )
+
+        scene = ScalingScene(
+            camera_config={"fps": 10},
+            file_writer_config={"write_to_movie": False, "quiet": True},
+        )
+        scene.setup()
+        scene.timeline.begin_recording()
+        scene.construct()
+        scene.timeline.finish_recording()
+
+        self.assertAlmostEqual(scene.added.get_width(), 1.0, places=5)
+        np.testing.assert_allclose(scene.added.get_center(), [1.0, 0.0, 0.0], atol=1e-6)
+        self.assertAlmostEqual(scene.played.get_width(), 0.5, places=5)
+        np.testing.assert_allclose(scene.played.get_center(), [0.5, 0.0, 0.0], atol=1e-6)
+
+    def test_subzone_offset_and_go_to_subzone(self):
+        class SubzoneNavScene(Scene):
+            def construct(self):
+                self.base_height = self.frame.get_height()
+                self.zone = self.add_zone("main", move_camera=False)
+                self.zone.add(Square())
+                self.first = self.zone.add_subzone(
+                    2.0, RIGHT * 2, name="first", move_camera=False,
+                )
+                self.second = self.zone.add_subzone(
+                    4.0, LEFT * 2, name="second", move_camera=False,
+                )
+                dot = Dot()
+                self.first.add(dot)
+                self.dot = dot
+                self.go_to_subzone(self.first, animate=False)
+                self.first_height = self.frame.get_height()
+                self.first_center = self.frame.get_center().copy()
+                self.go_to_subzone("main", "second", animate=False)
+                self.second_height = self.frame.get_height()
+                self.second_center = self.frame.get_center().copy()
+                self.go_to_subzone("first", animate=False)
+                self.back_height = self.frame.get_height()
+                self.go_to_zone("main", animate=False)
+                self.zone_height = self.frame.get_height()
+
+        scene = SubzoneNavScene(
+            camera_config={"fps": 10},
+            file_writer_config={"write_to_movie": False, "quiet": True},
+        )
+        scene.construct()
+
+        np.testing.assert_allclose(scene.dot.get_center(), [2.0, 0.0, 0.0], atol=1e-6)
+        self.assertAlmostEqual(scene.first_height, scene.base_height / 2, places=5)
+        np.testing.assert_allclose(scene.first_center, [2.0, 0.0, 0.0], atol=1e-6)
+        self.assertAlmostEqual(scene.second_height, scene.base_height / 4, places=5)
+        np.testing.assert_allclose(scene.second_center, [-2.0, 0.0, 0.0], atol=1e-6)
+        self.assertAlmostEqual(scene.back_height, scene.base_height / 2, places=5)
+        self.assertAlmostEqual(scene.zone_height, scene.base_height, places=5)
+
+    def test_subzone_camera_direction_and_nested_scale(self):
+        class SubzoneDirectionScene(Scene):
+            def construct(self):
+                self.base_height = self.frame.get_height()
+                self.zone = self.add_zone("main", move_camera=False)
+                self.sub = self.zone.add_subzone(
+                    2.0, ORIGIN, name="side", camera_direction=RIGHT,
+                    animate=False,
+                )
+                self.side_center = self.frame.get_center().copy()
+                self.side_camera = self.frame.get_implied_camera_location().copy()
+                self.side_height = self.frame.get_height()
+                self.nested = self.sub.add_subzone(
+                    2.0, UP, name="detail", move_camera=False,
+                )
+                self.go_to_subzone(self.nested, animate=False)
+                self.nested_height = self.frame.get_height()
+                self.nested_center = self.frame.get_center().copy()
+
+        scene = SubzoneDirectionScene(
+            camera_config={"fps": 10},
+            file_writer_config={"write_to_movie": False, "quiet": True},
+        )
+        scene.construct()
+
+        self.assertAlmostEqual(scene.side_height, scene.base_height / 2, places=5)
+        to_camera = scene.side_camera - scene.side_center
+        to_camera = to_camera / np.linalg.norm(to_camera)
+        np.testing.assert_allclose(to_camera, RIGHT, atol=1e-5)
+        self.assertAlmostEqual(scene.nested_height, scene.base_height / 4, places=5)
+        np.testing.assert_allclose(scene.nested_center, [0.0, 1.0, 0.0], atol=1e-6)
 
     def test_slides_mode_pauses_at_slide_end_and_space_advances(self):
         scene = SlideDemoScene(

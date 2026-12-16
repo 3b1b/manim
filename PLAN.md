@@ -123,6 +123,61 @@ mobject reuse system.
   - Pool growth changes the number of submobjects. Check that scene snapshots
     and seeking restore the same picture as a fresh build at that time.
 
+## Final revision: more realtime ideas
+
+Target: at least 30 fps in the live preview for the dipole example, so the whole
+frame must fit in about 33 ms. Fast tracing costs about 13 ms, which leaves
+about 20 ms for geometry writes, color writes, uploads, drawing and timeline
+recording. Measure each idea before keeping it.
+
+1. Do less work inside `refresh()`:
+   - Build and cache the magnitude color function once, not on every draw. It
+     only depends on `magnitude_range` and `color_map`.
+   - Map line colors in one batch. Stack the resampled magnitudes of all lines,
+     call the gradient function once, then copy each line's slice into its
+     `stroke_rgba` array. This keeps exact colors and removes per-line calls.
+   - Keep scratch arrays on the instance for anchors, smooth points and arrow
+     geometry, sized from `max_points_per_line` and the arrow pool. Reuse them
+     every refresh instead of allocating new arrays per line.
+   - Write each changed line with one `with line.data.being_written()` block:
+     points, colors, widths and `subpath_range`. That gives one version bump per
+     line instead of several.
+   - Do not rewrite fixed per-record fields on refresh. Every line slot has the
+     same fixed point count, so stroke widths (flat or tapered) stay unchanged.
+     Stroke colors stay unchanged when `color_by_magnitude` is false and alpha
+     stays constant when it is true. Only the parts that depend on the field are
+     written each refresh.
+   - Remember which arrow slots and line slots are hidden. Hide a slot once when
+     it becomes unused. Do not write it again while it stays hidden, so its
+     data version does not change and the renderer skips its upload.
+   - Compute arrow world points for all active arrows in one batched numpy
+     operation, then write each arrow's points and fill RGBA directly. Do not
+     build Python lists of specs or copy the Arrow template on refresh.
+2. Trim tracing work:
+   - For fast mode, add an internal field call that returns directions and speeds
+     without converting back to coordinate space for RK4 stages whose
+     coordinates are unused. Keep the accepted-point call that checks ranges.
+   - Keep the accurate path unchanged. Only tune fast-mode step limits after a
+     timing breakdown shows tracing still takes most of the frame.
+3. Know the cost outside `FieldLines`:
+   - The preview timeline records a `SceneState` every frame. When the field
+     changes every frame, every line and every active arrow differs from the
+     last frame, so the snapshot compares and copies all of them. This is the
+     known cost in `BUGS.md` P-02. Measure it on the moving dipole example.
+     Do not change the timeline system in this task; record the cost and leave a
+     note for follow-up.
+   - Lines have no fill and share uniforms, so the renderer can group their
+     strokes. Arrows are filled mobjects with a fill color in each mobject's
+     uniforms, so arrows with different magnitude colors are separate draws.
+     Measure `camera.capture` after `refresh()` is in place. If arrow draws
+     dominate, note it as follow-up rather than adding a shader change here.
+   - Replacing `always_redraw` with `refresh()` also removes the per-frame
+     `become` and family rebuild that the example pays now.
+4. Only if 30 fps is still missed:
+   - Document a user-side updater that refreshes every second frame, for example
+     by counting updater calls or keeping a time accumulator. Do not add a new
+     option unless the user asks for it.
+
 ## Implementation steps
 
 1. `phanimlib/mobject/vector_field.py`:
@@ -130,7 +185,7 @@ mobject reuse system.
      scene's window/file-writer state.
    - Add adaptive RK4 batch integration, reusing the existing active-row
      filtering, first-stage reuse, bidirectional batching, and preallocated
-     buffers.
+     buffers. Add the direction-only field helper if timing shows it helps.
    - Keep the current accurate path equivalent to current behaviour.
    - Use the selected solver in `line_paths()`.
    - Apply build fix 1 in `_build_arrows`: direct RGBA, no per-arrow
@@ -138,6 +193,8 @@ mobject reuse system.
    - Apply build fix 2 in line drawing: direct single-subpath `subpath_range`
      and fixed-size writes.
    - Add `refresh()` with fixed line slots and a growing arrow pool.
+   - Cache the color function, batch color mapping, reuse scratch arrays, skip
+     fixed fields, and keep hidden slots untouched, as in the final revision.
    - Share the path-to-geometry code between the first build and `refresh()`
      so both produce the same result.
 2. `tests/test_field_lines.py`:
@@ -155,13 +212,15 @@ mobject reuse system.
    - Test inactive line slots, padding, taper, and arrow spacing None.
    - Test refresh after changing the field back and forth, and timeline
      snapshot/seek if the test setup allows it.
+   - Test that hidden slots do not bump their data version while they stay
+     hidden, and that fixed stroke widths are not rewritten.
    - Run existing tests; default headless mode must stay accurate.
 3. Documentation:
    - `USAGE.md`: document `quality` on `FieldLines`, the adaptive fast mode,
      and `refresh()` with `add_updater`.
    - `AGENTS.md`: note auto preview/final selection, the adaptive stop rules,
      the accurate path must stay unchanged, and that `refresh()` assumes fixed
-     line shape with a growing arrow pool.
+     line shape with a growing arrow pool and skips hidden or fixed fields.
    - `example_scenes.py`: only if asked, replace `always_redraw` in
      `FieldLinesExample` with `FieldLines` plus `refresh()` updater.
 4. Verification:
@@ -169,6 +228,10 @@ mobject reuse system.
    - Confirm final render selection picks accurate.
    - Time initial build and average `refresh()` cost on the moving dipole
      example; compare with current `always_redraw` build cost (~0.097 s).
+   - Break down the refresh frame: trace, line writes, color mapping, arrow
+     writes, `camera.capture`, and timeline snapshot. Target 33 ms or less per
+     frame in the live preview.
+   - Check that no new mobjects are created after the arrow pool has warmed.
    - Run `uv run python -m unittest discover -s tests`.
 
 ## Out of scope
@@ -179,3 +242,6 @@ mobject reuse system.
 - Changing the final render path.
 - Adaptive stepping in the accurate mode.
 - Automatic arrow spacing changes by mode.
+- Changing timeline recording (`BUGS.md` P-02), renderer grouping, arrow
+  shaders, or arrow spacing defaults.
+- Adding a refresh-rate option to `FieldLines` unless asked.

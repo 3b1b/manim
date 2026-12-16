@@ -29,7 +29,7 @@ scene files such as `example_scenes.py` use that API.
    select a `Scene` subclass.
 4. `Scene.run()` in `scene/scene.py` prepares the writer and preview timeline,
    calls `setup()`, then calls the scene's `construct()` method. Calls such as
-   `self.add`, `self.play`, `self.wait`, `self.add_sound`, `self.new_zone`, and
+   `self.add`, `self.play`, `self.wait`, `self.add_sound`, `self.add_zone`, and
    `self.go_to_zone` are handled here or by a helper it owns.
 5. Animation objects update mobjects; the scene records timeline states and
    asks `Camera` / `Renderer` to draw each frame.
@@ -85,7 +85,7 @@ surfaces inside `construct()` can briefly delay preview generation.
 | `scene/scene.py` | Core `Scene` class: construct/play/wait/play_bg, add/remove mobjects, camera helpers, zones, slides, reload handling, sound placement, themes, and per-frame updates. Start here for changes to scene behavior. |
 | `scene/interactive_scene.py` | Interactive scene subclass and controls for camera and user interaction. |
 | `scene/timeline.py` | Timeline frames, segments and slide markers, state snapshots, seeking, playback transport, live preview catch-up, and synchronization with preview audio. |
-| `scene/zone.py` | Zone groups and their `play()` shorthand; stores zone placement and camera-facing direction behavior. |
+| `scene/zone.py` | Zone and Subzone groups, their `play()` shorthand, nested subzone creation and placement, and camera-facing direction behavior. |
 | `scene/scene_file_writer.py` | Collects rendered frames and audio, writes output files, and combines media for movie rendering. |
 | `scene/scene_embed.py` | Embedding scenes into other scenes and checkpoint/state support used by interactive embedding. |
 | `scene/__init__.py` | Package marker. |

@@ -21,6 +21,13 @@ Three names are easy to mix up:
 
 `phanimgl` is used because `phanim` on PyPI already belongs to another person.
 
+## CORE PRINCIPLES
+- This project should serve as an EASY to use and FAST (as in low time to develop animations!!) way to make 3D cinematic-looking physics animations. Therefore, APIs should be simple to write and read, but they should be optionally deep and customizable. Low skill floor, high skill ceiling.
+- Users should be able to develop their own styles of video, hence, the library should be expandable.
+- It should be easy to prototype: hot reload as fast as humanly possible. Everything as close to realtime as possible.
+- It should allow for making *cohesive* and *rich* animations, not generic or repetetive ones. This should be a tool for people wanting to teach hard concepts in a visual manner, rather than a tool to make viral instagram reels.
+
+
 ## Environment
 
 - Python 3.12 or newer. `.python-version` says `3.12` and `requires-python` is
@@ -204,8 +211,10 @@ When new behaviour that is important to keep in mind for future changes is intro
   which batches cubic approximation and stores results in `RAW_PATH_TO_POINTS`
   before transforms. `timeline.suspend_audio()` and `timeline.resume_audio()`
   are the public hooks `suspend_preview_audio_during_typst_work` uses.
-- `FieldLines` caches an affine coordinate mapping when the coordinate system is linear (`_affine_mapping`); nonlinear systems fall back to `c2p` and `p2c`. Integration keeps only active rows, reuses the RK4 first stage, batches forward and backward directions together, and writes to preallocated path buffers when small enough. Lines use `_smooth_path_points` directly, and arrows copy one `Arrow` template. Keep these fast paths equivalent to the generic behavior when changing `FieldLines`.
-- Slides live in `SceneTimeline.slides`. `Scene.slide(...)` marks a boundary
+- `FieldLines` caches an affine coordinate mapping when the coordinate system is linear (`_affine_mapping`); nonlinear systems fall back to `c2p` and `p2c`. Integration keeps only active rows, reuses the RK4 first stage, batches forward and backward directions together, and writes to preallocated path buffers when small enough. `quality` is resolved at construction: `"auto"` picks `"fast"` only when `manim_config.run.current_scene` has a window and `file_writer.write_to_movie` is false; headless and movie renders stay `"accurate"`. The accurate solver path must stay unchanged. The fast solver is adaptive RK4: max step 0.5, min step 0.01, initial step 0.1, target turn 10 degrees, stop at turn over 40 degrees or a next step at the minimum, and a length budget of `step_size * max_steps` capped by `max_length`. `integrate(step)` stays fixed-step; `line_paths()` uses the selected solver.
+  Lines have one fixed slot per seed with `2 * max_points_per_line - 1` points. Refresh smooths the real anchors, pads the array tail by repeating the last point, and writes points, single-subpath ranges (once), colors and widths directly. Stroke widths and colors are fixed fields and skipped when unchanged; tapered widths depend on the real path length. Hidden slots have zero stroke alpha and collapsed points and are not rewritten while hidden. Arrows share a growing pool; the pool never shrinks, active arrows are written directly as points plus `fill_rgba`/`fill_rgba_end` (no per-arrow `rgb_to_color`), and extra arrows are hidden with zero fill alpha. Magnitude colors use a cached colormap and one batch gradient call; auto `magnitude_range` and `min_magnitude` are recomputed on refresh to match a fresh build. Scratch arrays live in `_buffers` so timeline copies do not copy them. `refresh()` assumes fixed seeds, point count, arrow options and style; a changed fixed option triggers a full `draw_lines()` rebuild. Timeline restore can trim or extend the arrow pool, so `refresh()` syncs its visibility list to `len(self.arrows.submobjects)` before writing.
+- Zones and subzones live in `Zone.subzones`. A `Subzone` is a `Zone` with `parent`, `scale` and `view_height`. `add_subzone(scale, offset)` places its origin at the parent origin plus `offset` and stores `view_height = parent.view_height / scale`, so nested subzones multiply their scale. `go_to_subzone` moves the camera to the subzone center and uses that stored height; it uses the same direction alignment as `camera_face`, with `OUT` as the default viewing direction. `add_zone` and `go_to_zone` also default to viewing from `OUT`. `Subzone.add` (and `play` when it adopts new targets) scales each new child by `1 / total_scale`, where `total_scale` is the product of the subzone's scale and its parent subzones' scales, before shifting it by the subzone offset. `go_to_zone` restores the zone's saved `view_height`. Keep `Zone.subzones` shallow-copied in `Zone.copy` so timeline snapshots do not share the dictionary, and preserve `subzones` in `Zone.become`.
+- Slides live in `SceneTimeline.slides`. `Scene.add_slide(...)` marks a boundary
   before moving the camera to the given zone. Each `Slide` stores its own
   `end_state` snapshot, so still slides that share one scene time can be shown
   without extra timeline frames. `--slides` sets `Scene.slides_mode`; playback

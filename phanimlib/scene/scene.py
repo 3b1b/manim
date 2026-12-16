@@ -35,7 +35,7 @@ from phanimlib.mobject.types.vectorized_mobject import VGroup
 from phanimlib.mobject.types.vectorized_mobject import VMobject
 from phanimlib.scene.scene_file_writer import SceneFileWriter
 from phanimlib.scene.timeline import SceneTimeline
-from phanimlib.scene.zone import Zone, _normalize_direction
+from phanimlib.scene.zone import Subzone, Zone, _normalize_direction
 from phanimlib.renderer.postprocess import Bloom, PostProcessingEffect
 from phanimlib.utils.dict_ops import merge_dicts_recursively
 from phanimlib.utils.family_ops import extract_mobject_family_members
@@ -1054,6 +1054,37 @@ class Scene(object):
     def seek(self, target_time: float) -> None:
         self.timeline.seek(target_time)
 
+    @staticmethod
+    def _orientation_for_view_direction(direction: np.ndarray):
+        from scipy.spatial.transform import Rotation
+
+        view_direction = _normalize_direction(direction)
+        orientation, _ = Rotation.align_vectors([view_direction], [OUT])
+        return orientation
+
+    def _move_camera_to(
+        self,
+        point: np.ndarray,
+        orientation=None,
+        height: float | None = None,
+        run_time: float = 1.0,
+        animate: bool = True,
+    ) -> None:
+        point = np.asarray(point, dtype=float)
+        if animate:
+            frame_animation = self.frame.animate.move_to(point)
+            if orientation is not None:
+                frame_animation.set_orientation(orientation)
+            if height is not None:
+                frame_animation.set_height(height)
+            self.play(frame_animation, run_time=run_time)
+        else:
+            self.frame.move_to(point)
+            if orientation is not None:
+                self.frame.set_orientation(orientation)
+            if height is not None:
+                self.frame.set_height(height)
+
     def camera_face(
         self,
         target: Mobject | np.ndarray,
@@ -1069,19 +1100,13 @@ class Scene(object):
         point = target.get_center() if isinstance(target, Mobject) else np.array(target, dtype=float)
         orientation = None
         if direction is not None:
-            from scipy.spatial.transform import Rotation
-
-            view_direction = _normalize_direction(direction)
-            orientation, _ = Rotation.align_vectors([view_direction], [OUT])
-        if animate:
-            frame_animation = self.frame.animate.move_to(point)
-            if orientation is not None:
-                frame_animation.set_orientation(orientation)
-            self.play(frame_animation, run_time=run_time)
-        else:
-            self.frame.move_to(point)
-            if orientation is not None:
-                self.frame.set_orientation(orientation)
+            orientation = self._orientation_for_view_direction(direction)
+        self._move_camera_to(
+            point,
+            orientation=orientation,
+            run_time=run_time,
+            animate=animate,
+        )
 
     def camera_keyframe(
         self,
@@ -1121,19 +1146,20 @@ class Scene(object):
         self.camera_keyframes.clear()
         return self
 
-    def new_zone(
+    def add_zone(
         self,
         name: str,
         direction: np.ndarray = RIGHT,
         spacing: float | None = None,
         move_camera: bool = True,
         run_time: float = 1.0,
-        camera_direction: np.ndarray | None = None,
+        camera_direction: np.ndarray = OUT,
     ) -> Zone:
         """Create a named region beside the previous zone and return its group.
 
         Add objects with ``zone.add(...)`` to place them relative to this zone.
         ``zone.offset`` is also available for APIs that take an explicit offset.
+        The camera views the zone from ``OUT`` by default.
         """
         if name in self.zones:
             raise ValueError(f"A zone named {name!r} already exists")
@@ -1147,6 +1173,7 @@ class Scene(object):
         )
         zone = Zone(name, offset)
         zone._scene = self
+        zone.view_height = self.frame.get_height()
         self.zones[name] = zone
         self.add(zone)
         if move_camera:
@@ -1156,24 +1183,135 @@ class Scene(object):
     def go_to_zone(
         self,
         name: str,
-        direction: np.ndarray | None = None,
+        direction: np.ndarray = OUT,
         run_time: float = 1.0,
         animate: bool = True,
     ) -> None:
-        """Move the camera to a zone, optionally choosing its viewing direction."""
+        """Move the camera to a zone from a viewing direction (``OUT`` by default)."""
         try:
             zone = self.zones[name]
         except KeyError:
             known = ", ".join(self.zones) or "none"
             raise KeyError(f"Unknown zone {name!r}. Known zones: {known}") from None
-        self.camera_face(
+        if direction is None:
+            direction = OUT
+        orientation = self._orientation_for_view_direction(direction)
+        self._move_camera_to(
             zone.get_zone_center(),
+            orientation=orientation,
+            height=zone.view_height,
             run_time=run_time,
-            direction=direction,
             animate=animate,
         )
 
-    def slide(
+    def _find_subzone_by_name(self, name: str) -> Subzone:
+        matches = []
+        all_names = []
+
+        def collect(zone: Zone) -> None:
+            for subzone in zone.subzones.values():
+                all_names.append(subzone.name)
+                if subzone.name == name:
+                    matches.append(subzone)
+                collect(subzone)
+
+        for zone in self.zones.values():
+            collect(zone)
+        if not matches:
+            known = ", ".join(all_names) or "none"
+            raise KeyError(f"Unknown subzone {name!r}. Known subzones: {known}")
+        if len(matches) > 1:
+            raise KeyError(
+                f"Subzone name {name!r} is ambiguous. Pass the zone and subzone names."
+            )
+        return matches[0]
+
+    def _resolve_subzone_target(
+        self,
+        *targets,
+        zone: str | Zone | None = None,
+        subzone: str | Subzone | None = None,
+    ) -> Subzone:
+        items = list(targets)
+        if subzone is not None:
+            if items:
+                raise TypeError("Pass the subzone once")
+            items.append(subzone)
+        if zone is not None:
+            if not items:
+                raise TypeError("go_to_subzone() needs a subzone")
+            items.insert(0, zone)
+        if len(items) == 1:
+            target = items[0]
+            if isinstance(target, Subzone):
+                return target
+            if isinstance(target, str):
+                return self._find_subzone_by_name(target)
+            raise TypeError(f"Unsupported subzone target: {target!r}")
+        if len(items) == 2:
+            parent_ref, sub_ref = items
+            if isinstance(parent_ref, Zone):
+                parent = parent_ref
+            elif isinstance(parent_ref, str):
+                parent = self.zones.get(parent_ref)
+                if parent is None:
+                    parent = self._find_subzone_by_name(parent_ref)
+            else:
+                raise TypeError(f"Unsupported zone target: {parent_ref!r}")
+            if isinstance(sub_ref, Subzone):
+                return sub_ref
+            if isinstance(sub_ref, str):
+                try:
+                    return parent.subzones[sub_ref]
+                except KeyError:
+                    known = ", ".join(parent.subzones) or "none"
+                    raise KeyError(
+                        f"Unknown subzone {sub_ref!r} in zone {parent.name!r}. "
+                        f"Known subzones: {known}"
+                    ) from None
+            raise TypeError(f"Unsupported subzone target: {sub_ref!r}")
+        raise TypeError("go_to_subzone() takes a subzone, or a zone and a subzone")
+
+    def go_to_subzone(
+        self,
+        *targets,
+        zone: str | Zone | None = None,
+        subzone: str | Subzone | None = None,
+        camera_direction: np.ndarray | None = None,
+        direction: np.ndarray | None = None,
+        run_time: float = 1.0,
+        animate: bool = True,
+    ) -> Subzone:
+        """Move the camera closer to a subzone.
+
+        Pass a subzone object or name, or a zone and a subzone. The camera views
+        the subzone from ``OUT`` by default.
+        """
+        target = self._resolve_subzone_target(
+            *targets,
+            zone=zone,
+            subzone=subzone,
+        )
+        view_direction = camera_direction if camera_direction is not None else direction
+        if view_direction is None:
+            view_direction = OUT
+        orientation = self._orientation_for_view_direction(view_direction)
+        height = target.view_height
+        if height is None:
+            if target.parent is not None and target.parent.view_height is not None:
+                height = target.parent.view_height / target.scale
+            else:
+                height = self.frame.get_height() / target.scale
+        self._move_camera_to(
+            target.get_zone_center(),
+            orientation=orientation,
+            height=height,
+            run_time=run_time,
+            animate=animate,
+        )
+        return target
+
+    def add_slide(
         self,
         zone: str | None = None,
         camera_direction: np.ndarray | None = None,
@@ -1185,7 +1323,8 @@ class Scene(object):
         """Mark a new slide, then move the camera to ``zone`` when given.
 
         ``camera_direction`` points from the zone toward the camera, as in
-        ``new_zone`` and ``camera_face``. ``direction`` is an alias for it.
+        ``add_zone`` and ``camera_face``, and defaults to ``OUT``.
+        ``direction`` is an alias for it.
         """
         view_direction = camera_direction if camera_direction is not None else direction
         slide = self.timeline.mark_slide(

@@ -32,10 +32,10 @@ This is made as a way to achieve that result programatically without manual came
 
 You make a zone
 ```py
-zone1 = self.new_zone("zone1") # This creates a new zone and moves to it
+zone1 = self.add_zone("zone1") # This creates a new zone and moves to it
 zone1.play(ShowCreation(Text("test")))
 # You can even give it a direction on how to face the zone
-zone2 = self.new_zone("zone2",camera_direction=OUT) # makes a new zone that is automatically placed next to the previous one, and makes the camera face it
+zone2 = self.add_zone("zone2",camera_direction=OUT) # makes a new zone that is automatically placed next to the previous one, and makes the camera face it
 zone1.play(ShowCreation(Text("test2")))
 self.go_to_zone("zone1") # And you go back to the first one to explain it further
 ```

@@ -129,29 +129,29 @@ an animation is still running, the animation jumps to its final state.
 
 ## Slides
 
-Mark each slide with `self.slide()`. Pass a zone name to move the camera to
+Mark each slide with `self.add_slide()`. Pass a zone name to move the camera to
 that zone at the start of the slide, without a separate `go_to_zone` call:
 
 ```python
 class Lesson(Scene):
     def construct(self):
-        first = self.new_zone("first", move_camera=False)
+        first = self.add_zone("first", move_camera=False)
         first.add(Text("First slide"))
-        second = self.new_zone("second", move_camera=False)
+        second = self.add_zone("second", move_camera=False)
         second.add(Text("Second slide"))
 
-        self.slide("first")
+        self.add_slide("first")
         self.wait(1)
-        self.slide("second", camera_direction=OUT, run_time=1.0)
+        self.add_slide("second", camera_direction=OUT, run_time=1.0)
         self.wait(1)
 ```
 
-`self.slide(zone=None, camera_direction=None, run_time=1.0, animate=True, label=None)`
+`self.add_slide(zone=None, camera_direction=None, run_time=1.0, animate=True, label=None)`
 records a slide boundary at the current scene time. If `zone` is given, the
 camera moves to that zone with the same options as `go_to_zone`, and
-`camera_direction` sets the viewing direction. `direction` is an alias for
-`camera_direction`. Content before the first `self.slide()` call is kept as an
-implicit first slide.
+`camera_direction` sets the viewing direction (`OUT` by default). `direction`
+is an alias for `camera_direction`. Content before the first `self.add_slide()`
+call is kept as an implicit first slide.
 
 Preview the scene as a slide deck with `--slides`:
 
@@ -167,6 +167,47 @@ last slide, and `[` and `]` also step between slides. A slide with no animation
 is shown as a still.
 
 You can also call `self.next_slide()` and `self.previous_slide()` from code.
+
+## Zones and subzones
+
+A zone is a named region of the scene. `self.add_zone(name)` creates one beside
+the previous zone and moves the camera to it. The camera views the zone from
+`OUT` by default. Add objects with `zone.add(...)` or animate them with
+`zone.play(...)`. `self.go_to_zone(name)` moves the camera back to a zone.
+
+A subzone is a smaller region inside a zone. Call `zone.add_subzone(scale, offset)`
+with the apparent zoom factor and an offset from the zone origin:
+
+```python
+zone = self.add_zone("lesson")
+zone.add(Circle(radius=3, color=BLUE))
+
+detail = zone.add_subzone(2.0, RIGHT * 1.5)
+detail.add(Dot(color=YELLOW))
+
+self.go_to_subzone(detail)
+self.go_to_subzone(zone, "lesson.subzone0")
+self.go_to_subzone("lesson", "lesson.subzone0", camera_direction=OUT)
+```
+
+`add_subzone(scale=1.0, offset=ORIGIN, name=None, move_camera=True, run_time=1.0, camera_direction=None, direction=None, animate=True)`
+creates a `Subzone` group. `scale=2` makes the subzone look twice as large and
+moves the camera closer. The camera views the subzone from `OUT` by default.
+Pass `camera_direction` (or `direction`) to view it from another direction, like
+zones do.
+
+The subzone scales each object you add with `subzone.add(...)` or
+`subzone.play(...)` by `1 / scale`. For `scale=2`, the object becomes half its
+size. The camera zoom makes it look like the size you wrote. A subzone can
+contain more subzones, and their scales multiply. A child of a nested subzone is
+scaled by the product of all the scales above it.
+
+`self.go_to_subzone(...)` takes a subzone object or unique name, or a zone name
+and a subzone name. It also accepts `camera_direction` (default `OUT`),
+`direction`, `run_time` and `animate`. `zone.go_to_subzone(...)` moves to a
+subzone of that zone.
+Going back to a zone with `go_to_zone` restores the zoom level that zone had
+when it was created.
 
 ## Post-processing effects
 
@@ -379,8 +420,9 @@ uv run phanim example_scenes.py ColoredPencilShowcase
 ## Field lines
 
 `FieldLines` draws curves that follow a vector field, so you can see where a
-particle would go. It uses its own RK4 solver and a fixed step, so the same scene
-always gives the same curves. Timeline seeking and repeated renders stay equal.
+particle would go. It uses its own deterministic RK4 solver, so the same input
+and solver mode always give the same curves. Timeline seeking and repeated
+renders stay equal.
 
 The field takes coordinates in the coordinate system, like `VectorField`:
 
@@ -429,9 +471,51 @@ Main options:
   `None` draws none.
 - `color_by_magnitude` colors a curve by the field strength, with
   `magnitude_range` and `color_map`. Turn it off to use `stroke_color`.
+- `quality` chooses the solver: `"auto"` (default), `"fast"` or `"accurate"`.
+  `"auto"` uses `"fast"` only in a live preview window that is not writing a
+  movie. Final movie renders and headless use select `"accurate"`. The fast
+  mode uses adaptive RK4 steps: larger steps on straight parts and smaller
+  steps on tight bends. It may stop a curve a little earlier than accurate mode
+  near a point charge. Set `quality="accurate"` if the preview must match the
+  final video exactly.
 
 A curve stops at the edge of the coordinate ranges, so give the system ranges
 that are large enough for the picture you want.
+
+### Updating field lines in place
+
+When the field changes over time, call `refresh()` from an updater instead of
+rebuilding `FieldLines` every frame. It retraces the current field and writes
+into the existing line and arrow mobjects:
+
+```python
+import numpy as np
+
+offset = ValueTracker(1.5)
+
+def dipole(coords):
+    value = offset.get_value()
+    x = coords[:, 0] - value
+    y = coords[:, 1]
+    x2 = coords[:, 0] + value
+    r1 = np.hypot(x, y) ** 3 + 1e-6
+    r2 = np.hypot(x2, y) ** 3 + 1e-6
+    return np.stack([x / r1 - x2 / r2, y / r1 - y / r2], axis=-1)
+
+field_lines = FieldLines(
+    dipole,
+    axes,
+    density=0.5,
+    arrow_spacing=1.5,
+)
+field_lines.add_updater(lambda mob: mob.refresh())
+self.add(field_lines, offset)
+```
+
+`refresh()` keeps the seed points, point count per line, arrow spacing, arrow
+size and style fixed. If you change those options, `refresh()` rebuilds the
+drawing once. The arrow pool can grow on the first updates; after it reaches
+the largest count it stays fixed and unused arrows are hidden.
 
 ## Implicit surfaces
 
