@@ -26,7 +26,7 @@ Three names are easy to mix up:
 - Users should be able to develop their own styles of video, hence, the library should be expandable.
 - It should be easy to prototype: hot reload as fast as humanly possible. Everything as close to realtime as possible.
 - It should allow for making *cohesive* and *rich* animations, not generic or repetetive ones. This should be a tool for people wanting to teach hard concepts in a visual manner, rather than a tool to make viral instagram reels.
-
+- The project should be thought of as a game engine. 
 
 ## Environment
 

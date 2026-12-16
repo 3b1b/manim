@@ -52,6 +52,17 @@ Including but not limited to:
 - 3D Particle mobject (mostly a vibrating sphere for visual purposes only with a sign (like - for electrons, + for positrons, and the symbol for other subatomic particles))
 - Black holes, stars, and other celestial bodies
 
+## Engine rewrite to Rust.
+This change is really big and out-of-scope for now.
+Experiments will be made on my free time.
+This rewrite would turn only the engine into rust, keeping the python API for scene development
+The advantages are mainly performance-related, as currently things such as the FieldLines are unperformant largely because of python overhead.
+Switching the engine to rust would fix those problems
+This rewrite would be gradual, turning specially slow functions into rust one by one, not a full rewrite in one go.
+The disadvantage is that this would make the library harder to add to without forking or making a pull request. Extending by users would get harder (not impossible by any means).
+I also enjoy coding rust much more than python.
+This needs careful planning and consideration. 
+
 ## Small additions
 
 ## ToDo
