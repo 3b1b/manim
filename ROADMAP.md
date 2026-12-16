@@ -71,6 +71,8 @@ Why rust instead of any other lower level language? It's easier to integrate int
 
 The disadvantage is that this would make the library harder to add to without forking or making a pull request. Extending by users would get harder (not impossible by any means).
 
+A problem specific to the field lines example: this has the same issue as the GPU accelerated thing, the user gives a python function as of now. We'd need to convert that somehow to rust. (writing a simple parser for expressions would suffice)
+
 This needs careful planning and consideration. 
 
 ## Small additions
