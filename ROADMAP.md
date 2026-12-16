@@ -59,8 +59,18 @@ This rewrite would turn only the engine into rust, keeping the python API for sc
 The advantages are mainly performance-related, as currently things such as the FieldLines are unperformant largely because of python overhead.
 Switching the engine to rust would fix those problems
 This rewrite would be gradual, turning specially slow functions into rust one by one, not a full rewrite in one go.
+
+According to some rough calculations, rewrite just the field lines calculation in rust would lead to 10-30x performance boost with the same algorithms
+fast mode: 21 ms → roughly 1–3 ms
+accurate mode: 89 ms → roughly 5–10 ms
+Achieving realtime field lines!!!
+
+Physics based rendering would also be easier to implement with at least the more demanding parts written in Rust.
+
+Why rust instead of any other lower level language? It's easier to integrate into the project than C++, mostly thanks to cargo being much simpler than the C/C++ ecosystem. Go is a bit too simple of a language for me and I just really like rust.
+
 The disadvantage is that this would make the library harder to add to without forking or making a pull request. Extending by users would get harder (not impossible by any means).
-I also enjoy coding rust much more than python.
+
 This needs careful planning and consideration. 
 
 ## Small additions
