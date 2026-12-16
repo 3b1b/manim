@@ -845,9 +845,9 @@ class SpaceShowcase(ThreeDScene):
     """Show a procedural planet orbiting in a procedural space skybox."""
     def construct(self):
         self.add(SpaceSkybox(star_density=2.0, nebula_strength=1.9, twinkle=0.5))
-        self.add_bloom(threshold=0.6, intensity=2, radius=6)
+        self.add_bloom(threshold=0.3, intensity=1.5, radius=8)
         self.camera_face([0, 0, 0], direction=OUT+UP)
-        planet = Planet(radius=0.65, seed=0.0).shift(OUT * 2.5)
+        planet = Planet(radius=0.3, seed=0.0).shift(OUT * 2.5)
         
         planet.rotate(20 * DEG, RIGHT)
 
