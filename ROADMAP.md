@@ -48,7 +48,7 @@ This could need physically based rendering implemented first if we want it to lo
 ## Physics and chemistry related mobjects
 Including but not limited to:
 - Element mobject (chemical elements)
-- Bohr and quantum Atom mobjects (3D and 2D?)
+- Bohr and quantum Atom mobjects (3D and 2D?) Procedural, inputting number of protons,neutrons and electrons
 - 3D Particle mobject (mostly a vibrating sphere for visual purposes only with a sign (like - for electrons, + for positrons, and the symbol for other subatomic particles))
 - Black holes, stars, and other celestial bodies
 

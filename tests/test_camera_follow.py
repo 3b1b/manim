@@ -31,6 +31,17 @@ class MovingTargetScene(Scene):
         self.wait(0.5)
 
 
+class SwitchingTargetScene(Scene):
+    def construct(self):
+        first = Square(side_length=1.0).shift(LEFT * 3)
+        second = Square(side_length=1.0).shift(RIGHT * 3)
+        self.first = first
+        self.second = second
+        self.add(first, second)
+        self.first_follow = self.camera_follow(first, distance=4.0, animate=False)
+        self.second_follow = self.camera_follow(second, distance=4.0, animate=False)
+
+
 class CameraFollowTests(unittest.TestCase):
     def _build_scene(self) -> CameraFollowDemoScene:
         scene = CameraFollowDemoScene(
@@ -117,6 +128,24 @@ class CameraFollowTests(unittest.TestCase):
         handle.stop()
         self.assertFalse(handle.active)
         self.assertFalse(scene.frame.has_updaters())
+
+    def test_new_follow_stops_the_previous_follow(self):
+        scene = SwitchingTargetScene(
+            camera_config={"fps": 10},
+            file_writer_config={"write_to_movie": False, "quiet": True},
+        )
+        scene.setup()
+        scene.timeline.begin_recording()
+        scene.construct()
+        scene.timeline.finish_recording()
+        self.assertFalse(scene.first_follow.active)
+        self.assertTrue(scene.second_follow.active)
+        # Only one follow updater is present, so the frame stays on the new target.
+        self.assertEqual(len(scene.frame.updaters), 1)
+        scene.frame.update()
+        np.testing.assert_allclose(
+            scene.frame.get_center(), scene.second.get_center(), atol=1e-6,
+        )
 
     def test_rejects_invalid_arguments(self):
         scene = Scene(

@@ -139,10 +139,31 @@ def _planet_sun_direction(direction) -> np.ndarray:
     return values / length
 
 
-def _planet_finite_float(name: str, value) -> float:
+def _finite_param_float(owner: str, name: str, value) -> float:
     result = float(value)
     if not np.isfinite(result):
-        raise ValueError(f"Planet {name} must be finite")
+        raise ValueError(f"{owner} {name} must be finite")
+    return result
+
+
+def _planet_finite_float(name: str, value) -> float:
+    return _finite_param_float("Planet", name, value)
+
+
+def _star_color_rgb(color) -> np.ndarray:
+    if isinstance(color, (tuple, list, np.ndarray)):
+        values = np.asarray(color, dtype=float).reshape(3)
+    else:
+        values = np.asarray(color_to_rgb(color), dtype=float).reshape(3)
+    if not np.all(np.isfinite(values)):
+        raise ValueError("Star colors must contain finite values")
+    return values
+
+
+def _star_kelvin(value) -> float:
+    result = float(value)
+    if not np.isfinite(result) or result <= 0.0:
+        raise ValueError("Star temperature must be a positive finite number")
     return result
 
 
@@ -178,11 +199,11 @@ _PLANET_SETTER_METHODS = frozenset({
 })
 
 
-class _PlanetUniformAnimation(Animation):
-    """Animate only the given Planet uniforms and leave all other state alone."""
+class _ParamUniformAnimation(Animation):
+    """Animate only the given shader uniforms and leave all other state alone."""
 
-    def __init__(self, planet: "Planet", targets: dict[str, np.ndarray], **kwargs):
-        super().__init__(planet, **kwargs)
+    def __init__(self, target: Mobject, targets: dict[str, np.ndarray], **kwargs):
+        super().__init__(target, **kwargs)
         self.targets = {
             key: np.array(value, dtype=float, copy=True)
             for key, value in targets.items()
@@ -206,12 +227,15 @@ class _PlanetUniformAnimation(Animation):
             self.mobject.set_uniform(recurse=False, **updates)
 
 
-class _PlanetAnimateBuilder(_AnimationBuilder):
-    """Build parameter animations for ``Planet.animate`` that do not touch
-    unrelated planet state, so several can run at the same time."""
+class _ParamAnimateBuilder(_AnimationBuilder):
+    """Build parameter animations for a shader mobject's ``animate`` that do
+    not touch unrelated state, so several can run at the same time."""
 
-    def __init__(self, planet: "Planet"):
-        super().__init__(planet)
+    param_uniforms: tuple[str, ...] = ()
+    setter_methods: frozenset[str] = frozenset()
+
+    def __init__(self, target: Mobject):
+        super().__init__(target)
         self._method_calls = []
 
     def __getattr__(self, method_name: str):
@@ -226,15 +250,15 @@ class _PlanetAnimateBuilder(_AnimationBuilder):
 
     def build(self):
         names = {name for name, _, _ in self._method_calls}
-        if self._method_calls and names <= _PLANET_SETTER_METHODS:
-            planet = self.mobject
+        if self._method_calls and names <= self.setter_methods:
+            mobject = self.mobject
             targets = {}
-            for key in _PLANET_PARAM_UNIFORMS:
-                value = np.array(planet.target.uniforms[key], dtype=float, copy=True)
-                current = np.asarray(planet.uniforms[key], dtype=float)
+            for key in self.param_uniforms:
+                value = np.array(mobject.target.uniforms[key], dtype=float, copy=True)
+                current = np.asarray(mobject.uniforms[key], dtype=float)
                 if not np.array_equal(current, value):
                     targets[key] = value
-            return _PlanetUniformAnimation(planet, targets, **self.anim_args)
+            return _ParamUniformAnimation(mobject, targets, **self.anim_args)
         # Any other method keeps the standard animate behavior.
         builder = _AnimationBuilder(self.mobject)
         for name, args, kwargs in self._method_calls:
@@ -242,6 +266,11 @@ class _PlanetAnimateBuilder(_AnimationBuilder):
         if self.anim_args:
             builder.set_anim_args(**self.anim_args)
         return builder.build()
+
+
+class _PlanetAnimateBuilder(_ParamAnimateBuilder):
+    param_uniforms = _PLANET_PARAM_UNIFORMS
+    setter_methods = _PLANET_SETTER_METHODS
 
 
 class Planet(Sphere):
@@ -411,6 +440,158 @@ class Planet(Sphere):
     @property
     def animate(self) -> _PlanetAnimateBuilder:
         return _PlanetAnimateBuilder(self)
+
+
+_STAR_PARAM_UNIFORMS = (
+    "temperature",
+    "forced_color",
+    "use_forced_color",
+    "granulation",
+    "activity",
+    "rotation_speed",
+    "glow",
+    "seed",
+)
+
+_STAR_SETTER_METHODS = frozenset({
+    "set_temperature",
+    "set_forced_color",
+    "clear_forced_color",
+    "set_granulation",
+    "set_activity",
+    "set_rotation_speed",
+    "set_glow",
+    "set_seed",
+})
+
+
+class _StarAnimateBuilder(_ParamAnimateBuilder):
+    param_uniforms = _STAR_PARAM_UNIFORMS
+    setter_methods = _STAR_SETTER_METHODS
+
+
+class Star(Sphere):
+    """A sphere with a procedural, texture-free star surface shader.
+
+    The base color comes from the ``temperature`` in kelvin (1000 to 40000
+    is the useful range) using a blackbody approximation. Pass
+    ``forced_color`` or call ``set_forced_color`` to override the blackbody
+    color, for example to make a green star. Granulation, sunspots, limb
+    darkening, and a rim glow are generated in WGSL. ``rotation_speed``
+    churns the surface with scene time. Use the ``set_*`` methods from
+    updaters or animations to change parameters while the scene runs.
+    """
+
+    shader_file: str = "star.wgsl"
+    uniform_dtype: np.dtype = uniform_block_dtype(
+        *COMMON_UNIFORMS,
+        ("resolution", 2),
+        ("closed_axes", 2),
+        ("temperature", 1),
+        ("forced_color", 3),
+        ("use_forced_color", 1),
+        ("granulation", 1),
+        ("activity", 1),
+        ("rotation_speed", 1),
+        ("glow", 1),
+        ("seed", 1),
+    )
+
+    def __init__(
+        self,
+        radius: float = 1.0,
+        temperature: float = 5778.0,
+        forced_color=None,
+        granulation: float = 0.6,
+        activity: float = 0.35,
+        rotation_speed: float = 0.05,
+        glow: float = 0.35,
+        seed: float = 0.0,
+        resolution: Tuple[int, int] = (73, 37),
+        clockwise: bool = False,
+        **kwargs,
+    ):
+        self.temperature = _star_kelvin(temperature)
+        if forced_color is None:
+            self.forced_color = None
+            self.use_forced_color = 0.0
+        else:
+            self.forced_color = _star_color_rgb(forced_color)
+            self.use_forced_color = 1.0
+        self.granulation = _finite_param_float("Star", "granulation", granulation)
+        self.activity = _finite_param_float("Star", "activity", activity)
+        self.rotation_speed = _finite_param_float("Star", "rotation_speed", rotation_speed)
+        self.glow = _finite_param_float("Star", "glow", glow)
+        self.seed = _finite_param_float("Star", "seed", seed)
+        super().__init__(
+            radius=radius,
+            resolution=resolution,
+            clockwise=clockwise,
+            **kwargs,
+        )
+
+    def init_uniforms(self):
+        super().init_uniforms()
+        self.uniforms["temperature"] = self.temperature
+        self.uniforms["forced_color"] = (
+            np.ones(3) if self.forced_color is None else self.forced_color
+        )
+        self.uniforms["use_forced_color"] = self.use_forced_color
+        self.uniforms["granulation"] = self.granulation
+        self.uniforms["activity"] = self.activity
+        self.uniforms["rotation_speed"] = self.rotation_speed
+        self.uniforms["glow"] = self.glow
+        self.uniforms["seed"] = self.seed
+
+    def set_temperature(self, temperature: float) -> "Star":
+        self.temperature = _star_kelvin(temperature)
+        self.set_uniform(recurse=False, temperature=self.temperature)
+        return self
+
+    def set_forced_color(self, color) -> "Star":
+        self.forced_color = _star_color_rgb(color)
+        self.use_forced_color = 1.0
+        self.set_uniform(
+            recurse=False,
+            forced_color=self.forced_color,
+            use_forced_color=self.use_forced_color,
+        )
+        return self
+
+    def clear_forced_color(self) -> "Star":
+        self.forced_color = None
+        self.use_forced_color = 0.0
+        self.set_uniform(recurse=False, use_forced_color=self.use_forced_color)
+        return self
+
+    def set_granulation(self, granulation: float) -> "Star":
+        self.granulation = _finite_param_float("Star", "granulation", granulation)
+        self.set_uniform(recurse=False, granulation=self.granulation)
+        return self
+
+    def set_activity(self, activity: float) -> "Star":
+        self.activity = _finite_param_float("Star", "activity", activity)
+        self.set_uniform(recurse=False, activity=self.activity)
+        return self
+
+    def set_rotation_speed(self, rotation_speed: float) -> "Star":
+        self.rotation_speed = _finite_param_float("Star", "rotation_speed", rotation_speed)
+        self.set_uniform(recurse=False, rotation_speed=self.rotation_speed)
+        return self
+
+    def set_glow(self, glow: float) -> "Star":
+        self.glow = _finite_param_float("Star", "glow", glow)
+        self.set_uniform(recurse=False, glow=self.glow)
+        return self
+
+    def set_seed(self, seed: float) -> "Star":
+        self.seed = _finite_param_float("Star", "seed", seed)
+        self.set_uniform(recurse=False, seed=self.seed)
+        return self
+
+    @property
+    def animate(self) -> _StarAnimateBuilder:
+        return _StarAnimateBuilder(self)
 
 
 class Torus(Surface):

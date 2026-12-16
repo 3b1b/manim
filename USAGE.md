@@ -162,6 +162,53 @@ without overwriting each other.
 
 `Planet` also accepts the `Sphere` options, including `resolution`.
 
+## Procedural stars
+
+`Star` is a `Sphere` with a procedural star surface shader. It needs no
+texture file. Granulation, sunspots, limb darkening, and a rim glow are
+formed in the shader:
+
+```python
+star = Star(
+    radius=1.0,
+    temperature=5778.0,
+    forced_color=None,
+    granulation=0.6,
+    activity=0.35,
+    rotation_speed=0.05,
+    glow=0.35,
+    seed=0.0,
+)
+self.add(SpaceSkybox(), star)
+```
+
+`temperature` is the surface temperature in kelvin. It sets the star color
+with a blackbody approximation, so cool stars look red-orange, the Sun-like
+default looks white-yellow, and hot stars look blue-white. Pass
+`forced_color` (or call `star.set_forced_color(...)`) to override the
+temperature color, for example `star.set_forced_color("#3dff6e")` for a green
+star. Call `star.clear_forced_color()` to return to the temperature color.
+
+`granulation` controls the contrast of the bright convection cells,
+`activity` controls how many dark sunspots appear, `rotation_speed` churns
+the surface with scene time, `glow` controls the rim glow, and `seed` changes
+the surface pattern. The setters `set_temperature`, `set_forced_color`,
+`clear_forced_color`, `set_granulation`, `set_activity`,
+`set_rotation_speed`, `set_glow`, and `set_seed` work with updaters and
+`star.animate.set_*`:
+
+```python
+self.play(
+    star.animate.set_temperature(12000.0).set_activity(0.5),
+    run_time=3,
+)
+self.play(star.animate.set_forced_color("#3dff6e"), run_time=2)
+```
+
+Like `Planet`, `star.animate.set_*` animations change only the parameters you
+name, so several can run together without overwriting each other. `Star`
+also accepts the `Sphere` options, including `resolution`.
+
 ## Background animations
 
 `self.play_bg(...)` starts an animation and returns at once. Later `play` and

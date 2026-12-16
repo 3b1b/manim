@@ -101,8 +101,8 @@ fn planet_local_direction(index: u32) -> vec3f {
     let nv = max(shape.y, 2);
     let u_index = index / u32(nv);
     let v_index = index % u32(nv);
-    let u = f32(v_index) / f32(nv - 1) * PLANET_TAU;
-    let v = f32(u_index) / f32(nu - 1) * PLANET_PI;
+    let u = f32(u_index) / f32(nu - 1) * PLANET_TAU;
+    let v = f32(v_index) / f32(nv - 1) * PLANET_PI;
     return vec3f(cos(u) * sin(v), sin(u) * sin(v), -cos(v));
 }
 

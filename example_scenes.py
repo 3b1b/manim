@@ -845,11 +845,21 @@ class SpaceShowcase(ThreeDScene):
     """Show a procedural planet orbiting in a procedural space skybox."""
     def construct(self):
         self.add(SpaceSkybox(star_density=2.0, nebula_strength=1.9, twinkle=0.5))
+        self.add_bloom(threshold=0.6, intensity=2, radius=6)
         self.camera_face([0, 0, 0], direction=OUT+UP)
         planet = Planet(radius=0.65, seed=0.0).shift(OUT * 2.5)
+        
         planet.rotate(20 * DEG, RIGHT)
+
+        star = Star(
+                    radius=0.85,
+                    temperature=3400.0,
+                    seed=0.4,
+                )
+
+        
         title = Text("SpaceShowcase", font_size=48, color=WHITE).to_edge(UP)
-        self.play(FadeIn(title), ShowCreation(planet), run_time=1.5)
+        self.play(FadeIn(title), ShowCreation(planet), ShowCreation(star), run_time=1.5)
         self.play_bg(
             Rotating(
                 planet,
@@ -870,7 +880,7 @@ class SpaceShowcase(ThreeDScene):
                 ice_color="#fff2d8",
                 atmosphere_color="#ff9a4d",
             ).set_sun_direction((0.6, 0.4, 1.0)),
-            run_time=3,
+            run_time=2,
         )
         self.play(
             planet.animate.set_cloud_amount(0.75)
@@ -888,9 +898,20 @@ class SpaceShowcase(ThreeDScene):
             .set_cloud_amount(0.45)
             .set_atmosphere(0.35)
             .set_night_lights(0.35),
+            run_time=2,
+        )
+        
+        self.camera_follow(star, distance=3.2, run_time=1.5, animate=True, direction=None)
+        self.play(
+            star.animate.set_temperature(12000.0).set_activity(0.45),
             run_time=3,
         )
-        self.wait(2.5)
+        self.play(
+            star.animate.set_forced_color("#3dff6e").set_granulation(0.85),
+            run_time=2,
+        )
+        self.play(star.animate.clear_forced_color().set_temperature(5000.0), run_time=2)
+        self.wait(2.0)
 
 
 class PosterizeExample(ThreeDScene):

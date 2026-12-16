@@ -100,7 +100,7 @@ that animations and updaters can change.
 | --- | --- |
 | `mobject/mobject.py` | Base `Mobject`, groups, transformations, family traversal, updater management, and state copying. |
 | `mobject/geometry.py` | Common 2D shapes and lines such as circles, rectangles, arcs, and polygons. |
-| `mobject/three_dimensions.py` | 3D geometry, including spheres, cubes, cylinders, polyhedral objects, and the procedural `Planet` sphere. |
+| `mobject/three_dimensions.py` | 3D geometry, including spheres, cubes, cylinders, polyhedral objects, and the procedural `Planet` and `Star` spheres. |
 | `mobject/coordinate_systems.py` | Axes, number planes, coordinate conversion, graphs, and coordinate-system helpers. |
 | `mobject/number_line.py` | Number lines, intervals, ticks, and sliders. |
 | `mobject/numbers.py` | Decimal/integer number mobjects and numeric formatting. |
@@ -197,6 +197,7 @@ with the Python-side bind groups.
 | `shaders/stroke.wgsl` | Vector outlines and strokes. |
 | `shaders/surface.wgsl` | 3D surface rendering. |
 | `shaders/planet.wgsl` | Procedural planet surface, clouds, lighting, and atmosphere. |
+| `shaders/star.wgsl` | Procedural star surface with blackbody color, granulation, sunspots, and glow. |
 | `shaders/textured_surface.wgsl` | Textured 3D surfaces. |
 | `shaders/video.wgsl` | Video/image frame rendering. |
 | `shaders/image.wgsl` | Image texture rendering. |
