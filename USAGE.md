@@ -99,12 +99,68 @@ self.add(ProceduralSkybox(gradient_shader))
 ```
 
 `SpaceSkybox` inherits from `ProceduralSkybox` and supplies a star-and-nebula
-shader. `SpaceSkyboxExample` demonstrates it with a planet whose orbit starts
-with `self.play_bg(...)`, so the title animation runs at the same time:
+shader. `SpaceShowcase` demonstrates it with a procedural `Planet` whose orbit
+starts with `self.play_bg(...)`, so the title and planet parameter animations
+(including color changes) run at the same time:
 
 ```powershell
-uv run phanim example_scenes.py SpaceSkyboxExample
+uv run phanim example_scenes.py SpaceShowcase
 ```
+
+## Procedural planets
+
+`Planet` is a `Sphere` with a procedural surface shader. It needs no texture
+file. Continents, oceans, polar ice, clouds, night-side city lights, and an
+atmosphere rim are generated in the shader:
+
+```python
+planet = Planet(
+    radius=1.0,
+    ocean_color="#1b4f9c",
+    land_color="#3f7a3a",
+    ice_color="#e8f1f8",
+    cloud_color="#f2f4f7",
+    atmosphere_color="#6fa8ff",
+    cloud_amount=0.45,
+    cloud_speed=0.02,
+    atmosphere=0.35,
+    night_lights=0.35,
+    sea_level=0.52,
+    sun_direction=(1.0, 0.6, 0.8),
+    seed=0.0,
+)
+self.add(SpaceSkybox(), planet)
+```
+
+`sun_direction` is the world-space direction from the planet toward the sun.
+It is normalized automatically. The surface pattern is attached to the
+sphere's own coordinates, so rotating or moving the planet moves the surface
+with it. `cloud_speed` moves the clouds with scene time. `seed` changes the
+continent layout. `sea_level` moves the coastline: higher values give less
+land. `cloud_amount` controls cloud coverage, `night_lights` controls the
+warm city lights on the dark side, and `atmosphere` controls the rim glow.
+
+Change parameters while the scene runs with the setters, for example
+`planet.set_sun_direction(...)`, `planet.set_cloud_amount(...)`,
+`planet.set_sea_level(...)`, `planet.set_seed(...)`, and
+`planet.set_colors(ocean_color=..., land_color=..., ice_color=...,
+cloud_color=..., atmosphere_color=...)`. They work with updaters and
+`planet.animate.set_cloud_amount(...)`. Color arguments accept the same values
+as the constructor, so color animations interpolate smoothly between RGB colors:
+
+```python
+self.play(
+    planet.animate.set_colors(ocean_color="#1b2a6b", land_color="#a8642d")
+    .set_cloud_amount(0.75),
+    run_time=3,
+)
+```
+
+`planet.animate.set_*` animations change only the parameters you name. So a
+background seed animation and a foreground color animation can run together
+without overwriting each other.
+
+`Planet` also accepts the `Sphere` options, including `resolution`.
 
 ## Background animations
 
@@ -630,6 +686,36 @@ How it behaves:
 - The track moves the camera on every frame, so do not move the frame by hand
   or with `add_ambient_rotation` in the same stretch of time. Use
   `clear_camera_keyframes()` to stop the track.
+
+## Camera follow
+
+`camera_follow` moves the camera to a mobject and keeps it centered on that
+mobject while the mobject moves. It returns a handle. Call `stop()` on the
+handle, or `stop_camera_follow()`, to stop following:
+
+```python
+planet = Planet(radius=1.0)
+self.add(SpaceSkybox(), planet)
+follow = self.camera_follow(planet, distance=4.0, run_time=1.5)
+self.play(planet.animate.shift(RIGHT * 3), run_time=3)
+follow.stop()
+self.play(planet.animate.shift(LEFT * 3), run_time=2)
+```
+
+The arguments:
+
+- `target` is the mobject to follow.
+- `distance` is the distance from the target to the camera. The zoom is set to
+  match it. When None, the current zoom is kept.
+- `run_time` is the time of the move toward the target. `animate=False` snaps
+  the camera there at once.
+- `direction` points from the target toward the camera, as in `camera_face`.
+  None keeps the current viewing direction.
+
+The approach tracks the target even if the target moves, so the camera does not
+snap onto it at the end. Starting a new follow stops the previous one. The
+follow is an updater on the camera frame, so timeline snapshots restore it and
+seeking keeps the camera on the target.
 
 ## Preview and hot reload
 

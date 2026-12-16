@@ -841,20 +841,15 @@ class StylesExample(Scene):
 
 
 
-class SpaceSkyboxExample(ThreeDScene):
-    """Show a shader skybox and a planet orbiting in the background."""
-
+class SpaceShowcase(ThreeDScene):
+    """Show a procedural planet orbiting in a procedural space skybox."""
     def construct(self):
         self.add(SpaceSkybox(star_density=2.0, nebula_strength=1.9, twinkle=0.5))
         self.camera_face([0, 0, 0], direction=OUT+UP)
-        planet = Sphere(
-            radius=0.6,
-            color=Color(GREEN),
-            shading=(0.35, 0.25, 0.3),
-            resolution=(48, 48),
-        ).shift(OUT * 2.5)
+        planet = Planet(radius=0.65, seed=0.0).shift(OUT * 2.5)
         planet.rotate(20 * DEG, RIGHT)
-        self.add(planet)
+        title = Text("SpaceShowcase", font_size=48, color=WHITE).to_edge(UP)
+        self.play(FadeIn(title), ShowCreation(planet), run_time=1.5)
         self.play_bg(
             Rotating(
                 planet,
@@ -864,10 +859,38 @@ class SpaceSkyboxExample(ThreeDScene):
                 run_time=12,
                 rate_func=linear,
             ),
+            planet.animate.set_seed(0.2),
+            run_time=12
         )
-        title = Text("SpaceSkybox", font_size=48, color=WHITE).to_edge(UP)
-        self.play(FadeIn(title), run_time=1.5)
-        self.wait(10.5)
+        self.camera_follow(planet, distance=2.5, run_time=1.0, animate=True, direction=None)
+        self.play(
+            planet.animate.set_colors(
+                ocean_color="#1b2a6b",
+                land_color="#a8642d",
+                ice_color="#fff2d8",
+                atmosphere_color="#ff9a4d",
+            ).set_sun_direction((0.6, 0.4, 1.0)),
+            run_time=3,
+        )
+        self.play(
+            planet.animate.set_cloud_amount(0.75)
+            .set_atmosphere(0.6)
+            .set_night_lights(0.7),
+            run_time=2,
+        )
+        self.play(
+            planet.animate.set_colors(
+                ocean_color="#1b4f9c",
+                land_color="#3f7a3a",
+                ice_color="#e8f1f8",
+                atmosphere_color="#6fa8ff",
+            )
+            .set_cloud_amount(0.45)
+            .set_atmosphere(0.35)
+            .set_night_lights(0.35),
+            run_time=3,
+        )
+        self.wait(2.5)
 
 
 class PosterizeExample(ThreeDScene):

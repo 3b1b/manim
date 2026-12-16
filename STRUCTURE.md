@@ -100,7 +100,7 @@ that animations and updaters can change.
 | --- | --- |
 | `mobject/mobject.py` | Base `Mobject`, groups, transformations, family traversal, updater management, and state copying. |
 | `mobject/geometry.py` | Common 2D shapes and lines such as circles, rectangles, arcs, and polygons. |
-| `mobject/three_dimensions.py` | 3D geometry, including spheres, cubes, cylinders, and polyhedral objects. |
+| `mobject/three_dimensions.py` | 3D geometry, including spheres, cubes, cylinders, polyhedral objects, and the procedural `Planet` sphere. |
 | `mobject/coordinate_systems.py` | Axes, number planes, coordinate conversion, graphs, and coordinate-system helpers. |
 | `mobject/number_line.py` | Number lines, intervals, ticks, and sliders. |
 | `mobject/numbers.py` | Decimal/integer number mobjects and numeric formatting. |
@@ -196,6 +196,7 @@ with the Python-side bind groups.
 | `shaders/fill.wgsl` | Filled vector geometry. |
 | `shaders/stroke.wgsl` | Vector outlines and strokes. |
 | `shaders/surface.wgsl` | 3D surface rendering. |
+| `shaders/planet.wgsl` | Procedural planet surface, clouds, lighting, and atmosphere. |
 | `shaders/textured_surface.wgsl` | Textured 3D surfaces. |
 | `shaders/video.wgsl` | Video/image frame rendering. |
 | `shaders/image.wgsl` | Image texture rendering. |
@@ -265,6 +266,7 @@ with the Python-side bind groups.
 | `tests/test_coordinate_systems.py` | Coordinate-system behavior checks. |
 | `tests/test_field_lines.py` | `FieldLines` integration, bounds, determinism and style checks. |
 | `tests/test_camera_keyframes.py` | Camera keyframe track: holds, interpolation, angle wrapping and unused channels. |
+| `tests/test_camera_follow.py` | `Scene.camera_follow`: approach animation, distance, following, stopping, and timeline restore. |
 | `tests/test_implicit_surface.py` | `ImplicitSurface` extraction, winding, watertightness, level changes, empty fields, and mesh cache. |
 | `tests/test_style_postprocess_animation.py` | Live style parameter updates, effect setters, and timeline restoration of style and effect parameters. |
 | `tests/scenes.py` | Scene fixtures used by development checks. |

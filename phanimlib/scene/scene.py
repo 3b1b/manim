@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict, deque
+import math
 import os
 import platform
 import random
@@ -12,6 +13,7 @@ from contextlib import ExitStack
 import numpy as np
 from tqdm.auto import tqdm as ProgressDisplay
 
+from phanimlib.animation.animation import Animation
 from phanimlib.animation.animation import prepare_animation
 from phanimlib.camera.camera import Camera
 from phanimlib.camera.camera_frame import CameraFrame
@@ -40,6 +42,7 @@ from phanimlib.renderer.postprocess import Bloom, PostProcessingEffect
 from phanimlib.utils.dict_ops import merge_dicts_recursively
 from phanimlib.utils.family_ops import extract_mobject_family_members
 from phanimlib.utils.family_ops import recursive_mobject_remove
+from phanimlib.utils.rate_functions import smooth
 from phanimlib.utils.sounds import play_sound
 from phanimlib.utils.color import color_to_rgba
 from phanimlib.window import Window
@@ -55,6 +58,28 @@ if TYPE_CHECKING:
     from PIL.Image import Image
 
     from phanimlib.animation.animation import Animation
+
+
+class CameraFollow:
+    """Handle returned by ``Scene.camera_follow``. Call ``stop()`` to end it."""
+
+    def __init__(self, scene: "Scene", target: Mobject):
+        self.scene = scene
+        self.target = target
+        self._updater = None
+
+    @property
+    def active(self) -> bool:
+        return self._updater is not None
+
+    def stop(self) -> "CameraFollow":
+        """Stop the camera from following the target."""
+        if self._updater is not None:
+            self.scene.frame.remove_updater(self._updater)
+            self._updater = None
+            if self.scene._camera_follow_handle is self:
+                self.scene._camera_follow_handle = None
+        return self
 
 
 class Scene(object):
@@ -128,6 +153,7 @@ class Scene(object):
         self.frame.make_orientation_default()
         # Poses set with camera_keyframe, applied from the scene time on every frame
         self.camera_keyframes = CameraKeyframeTrack()
+        self._camera_follow_handle: CameraFollow | None = None
 
         self.file_writer = SceneFileWriter(self, **self.file_writer_config)
         self.mobjects: list[Mobject] = [self.camera.frame]
@@ -1107,6 +1133,85 @@ class Scene(object):
             run_time=run_time,
             animate=animate,
         )
+
+    def camera_follow(
+        self,
+        target: Mobject,
+        distance: float | None = None,
+        run_time: float = 1.0,
+        animate: bool = True,
+        direction: np.ndarray | None = None,
+    ) -> CameraFollow:
+        """Move the camera to a mobject and keep it centered on that mobject.
+
+        The camera first moves to the target (over ``run_time`` seconds when
+        ``animate`` is true), then follows it on every frame. The approach also
+        tracks the target if it moves, so the camera never snaps onto it. Call
+        ``stop()`` on the returned handle, or ``stop_camera_follow()``, to stop.
+
+        ``distance`` is the distance from the target to the camera. When given,
+        the zoom is set so the camera sits that far from the target. When None,
+        the current zoom is kept. ``direction`` points from the target toward
+        the camera, as in ``camera_face``; None keeps the current orientation.
+        """
+        if not isinstance(target, Mobject):
+            raise TypeError("camera_follow target must be a Mobject")
+        if run_time < 0 or not math.isfinite(run_time):
+            raise ValueError("camera_follow run_time must be a non-negative finite number")
+        height = None
+        if distance is not None:
+            distance = float(distance)
+            if not math.isfinite(distance) or distance <= 0:
+                raise ValueError("camera_follow distance must be a positive finite number")
+            fovy = float(self.frame.get_field_of_view())
+            height = 2.0 * distance * math.tan(0.5 * fovy)
+        self.stop_camera_follow()
+        orientation = None
+        if direction is not None:
+            orientation = self._orientation_for_view_direction(direction)
+        start_frame = self.frame.copy()
+        end_frame = self.frame.copy()
+        if orientation is not None:
+            end_frame.set_orientation(orientation)
+        if height is not None:
+            end_frame.set_height(height)
+        start_center = start_frame.get_center()
+        moving = bool(animate) and run_time > 0
+        start_time = self.time if moving else -math.inf
+        pose_finished = [False]
+
+        # The updater is stateless with respect to timeline seeks: the approach
+        # progress comes from the scene time, and the center follows the live
+        # target, so it runs after background animations and never lags or snaps.
+        def follow(frame):
+            if moving:
+                alpha = min(max((self.time - start_time) / run_time, 0.0), 1.0)
+            else:
+                alpha = 1.0
+            alpha = smooth(alpha)
+            if alpha < 1.0 or not pose_finished[0]:
+                frame.interpolate(start_frame, end_frame, alpha)
+                pose_finished[0] = alpha >= 1.0
+            target_center = target.get_center()
+            frame.move_to(start_center + (target_center - start_center) * alpha)
+
+        handle = CameraFollow(self, target)
+        handle._updater = follow
+        self.frame.add_updater(follow)
+        self._camera_follow_handle = handle
+        if moving:
+            # Advance the scene clock and record the segment like other camera moves.
+            self.play(
+                Animation(self.frame, run_time=run_time, name="CameraFollow"),
+                run_time=run_time,
+            )
+        return handle
+
+    def stop_camera_follow(self) -> Scene:
+        """Stop the active camera follow, if there is one."""
+        if self._camera_follow_handle is not None:
+            self._camera_follow_handle.stop()
+        return self
 
     def camera_keyframe(
         self,

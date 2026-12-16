@@ -4,17 +4,22 @@ import math
 
 import numpy as np
 
+from phanimlib.animation.animation import Animation
 from phanimlib.constants import BLUE, BLUE_D, BLUE_E, GREY_A, BLACK
 from phanimlib.constants import IN, ORIGIN, OUT, RIGHT
 from phanimlib.constants import PI, TAU
 from phanimlib.mobject.mobject import Group
 from phanimlib.mobject.mobject import Mobject
+from phanimlib.mobject.mobject import _AnimationBuilder
 from phanimlib.mobject.types.surface import Surface
 from phanimlib.mobject.types.vectorized_mobject import VGroup
 from phanimlib.mobject.types.vectorized_mobject import VMobject
 from phanimlib.mobject.geometry import Polygon
 from phanimlib.mobject.geometry import Square
+from phanimlib.renderer.uniform_block import COMMON_UNIFORMS
+from phanimlib.renderer.uniform_block import uniform_block_dtype
 from phanimlib.utils.bezier import interpolate
+from phanimlib.utils.color import color_to_rgb
 from phanimlib.utils.iterables import adjacent_pairs
 from phanimlib.utils.space_ops import compass_directions
 from phanimlib.utils.space_ops import get_norm
@@ -114,6 +119,298 @@ class Sphere(Surface):
             math.sin(sign * u) * math.sin(v),
             -math.cos(v)
         ])
+
+
+def _planet_color_rgb(color) -> np.ndarray:
+    if isinstance(color, (tuple, list, np.ndarray)):
+        values = np.asarray(color, dtype=float).reshape(3)
+    else:
+        values = np.asarray(color_to_rgb(color), dtype=float).reshape(3)
+    if not np.all(np.isfinite(values)):
+        raise ValueError("Planet colors must contain finite values")
+    return values
+
+
+def _planet_sun_direction(direction) -> np.ndarray:
+    values = np.asarray(direction, dtype=float).reshape(3)
+    length = float(np.linalg.norm(values))
+    if not np.isfinite(length) or length < 1e-8:
+        raise ValueError("Planet sun_direction must be a non-zero vector")
+    return values / length
+
+
+def _planet_finite_float(name: str, value) -> float:
+    result = float(value)
+    if not np.isfinite(result):
+        raise ValueError(f"Planet {name} must be finite")
+    return result
+
+
+_PLANET_PARAM_UNIFORMS = (
+    "sun_direction",
+    "ocean_color",
+    "land_color",
+    "ice_color",
+    "cloud_color",
+    "atmosphere_color",
+    "cloud_amount",
+    "cloud_speed",
+    "atmosphere",
+    "night_lights",
+    "sea_level",
+    "seed",
+)
+
+_PLANET_SETTER_METHODS = frozenset({
+    "set_sun_direction",
+    "set_ocean_color",
+    "set_land_color",
+    "set_ice_color",
+    "set_cloud_color",
+    "set_atmosphere_color",
+    "set_colors",
+    "set_cloud_amount",
+    "set_cloud_speed",
+    "set_atmosphere",
+    "set_night_lights",
+    "set_sea_level",
+    "set_seed",
+})
+
+
+class _PlanetUniformAnimation(Animation):
+    """Animate only the given Planet uniforms and leave all other state alone."""
+
+    def __init__(self, planet: "Planet", targets: dict[str, np.ndarray], **kwargs):
+        super().__init__(planet, **kwargs)
+        self.targets = {
+            key: np.array(value, dtype=float, copy=True)
+            for key, value in targets.items()
+        }
+        self.start_values: dict[str, np.ndarray] = {}
+
+    def begin(self) -> None:
+        self.start_values = {
+            key: np.array(self.mobject.uniforms[key], dtype=float, copy=True)
+            for key in self.targets
+        }
+        super().begin()
+
+    def interpolate_mobject(self, alpha: float) -> None:
+        alpha = self.rate_func(self.time_spanned_alpha(alpha))
+        updates = {}
+        for key, target in self.targets.items():
+            start = self.start_values[key]
+            updates[key] = start + (target - start) * alpha
+        if updates:
+            self.mobject.set_uniform(recurse=False, **updates)
+
+
+class _PlanetAnimateBuilder(_AnimationBuilder):
+    """Build parameter animations for ``Planet.animate`` that do not touch
+    unrelated planet state, so several can run at the same time."""
+
+    def __init__(self, planet: "Planet"):
+        super().__init__(planet)
+        self._method_calls = []
+
+    def __getattr__(self, method_name: str):
+        method = getattr(self.mobject.target, method_name)
+
+        def update_target(*method_args, **method_kwargs):
+            method(*method_args, **method_kwargs)
+            self._method_calls.append((method_name, method_args, method_kwargs))
+            return self
+
+        return update_target
+
+    def build(self):
+        names = {name for name, _, _ in self._method_calls}
+        if self._method_calls and names <= _PLANET_SETTER_METHODS:
+            planet = self.mobject
+            targets = {}
+            for key in _PLANET_PARAM_UNIFORMS:
+                value = np.array(planet.target.uniforms[key], dtype=float, copy=True)
+                current = np.asarray(planet.uniforms[key], dtype=float)
+                if not np.array_equal(current, value):
+                    targets[key] = value
+            return _PlanetUniformAnimation(planet, targets, **self.anim_args)
+        # Any other method keeps the standard animate behavior.
+        builder = _AnimationBuilder(self.mobject)
+        for name, args, kwargs in self._method_calls:
+            getattr(builder, name)(*args, **kwargs)
+        if self.anim_args:
+            builder.set_anim_args(**self.anim_args)
+        return builder.build()
+
+
+class Planet(Sphere):
+    """A sphere with a procedural, texture-free planet surface shader.
+
+    Continents, oceans, polar ice, clouds, night-side city lights, and an
+    atmosphere rim are generated in WGSL from 3D noise on the sphere's own
+    coordinates. The surface rotates with the mobject and needs no image file.
+    ``sun_direction`` is the world-space direction from the planet toward the
+    sun and is normalized automatically. ``cloud_speed`` moves the clouds with
+    scene time. Use the ``set_*`` methods from updaters or animations to change
+    parameters while the scene runs.
+    """
+
+    shader_file: str = "planet.wgsl"
+    uniform_dtype: np.dtype = uniform_block_dtype(
+        *COMMON_UNIFORMS,
+        ("resolution", 2),
+        ("closed_axes", 2),
+        ("sun_direction", 3),
+        ("ocean_color", 3),
+        ("land_color", 3),
+        ("ice_color", 3),
+        ("cloud_color", 3),
+        ("atmosphere_color", 3),
+        ("cloud_amount", 1),
+        ("cloud_speed", 1),
+        ("atmosphere", 1),
+        ("night_lights", 1),
+        ("sea_level", 1),
+        ("seed", 1),
+    )
+
+    def __init__(
+        self,
+        radius: float = 1.0,
+        ocean_color="#1b4f9c",
+        land_color="#3f7a3a",
+        ice_color="#e8f1f8",
+        cloud_color="#f2f4f7",
+        atmosphere_color="#6fa8ff",
+        cloud_amount: float = 0.45,
+        cloud_speed: float = 0.02,
+        atmosphere: float = 0.35,
+        night_lights: float = 0.35,
+        sea_level: float = 0.52,
+        sun_direction=(1.0, 0.6, 0.8),
+        seed: float = 0.0,
+        resolution: Tuple[int, int] = (101, 51),
+        clockwise: bool = False,
+        **kwargs,
+    ):
+        self.ocean_color = _planet_color_rgb(ocean_color)
+        self.land_color = _planet_color_rgb(land_color)
+        self.ice_color = _planet_color_rgb(ice_color)
+        self.cloud_color = _planet_color_rgb(cloud_color)
+        self.atmosphere_color = _planet_color_rgb(atmosphere_color)
+        self.cloud_amount = _planet_finite_float("cloud_amount", cloud_amount)
+        self.cloud_speed = _planet_finite_float("cloud_speed", cloud_speed)
+        self.atmosphere = _planet_finite_float("atmosphere", atmosphere)
+        self.night_lights = _planet_finite_float("night_lights", night_lights)
+        self.sea_level = _planet_finite_float("sea_level", sea_level)
+        self.sun_direction = _planet_sun_direction(sun_direction)
+        self.seed = _planet_finite_float("seed", seed)
+        super().__init__(
+            radius=radius,
+            resolution=resolution,
+            clockwise=clockwise,
+            **kwargs,
+        )
+
+    def init_uniforms(self):
+        super().init_uniforms()
+        self.uniforms["sun_direction"] = self.sun_direction
+        self.uniforms["ocean_color"] = self.ocean_color
+        self.uniforms["land_color"] = self.land_color
+        self.uniforms["ice_color"] = self.ice_color
+        self.uniforms["cloud_color"] = self.cloud_color
+        self.uniforms["atmosphere_color"] = self.atmosphere_color
+        self.uniforms["cloud_amount"] = self.cloud_amount
+        self.uniforms["cloud_speed"] = self.cloud_speed
+        self.uniforms["atmosphere"] = self.atmosphere
+        self.uniforms["night_lights"] = self.night_lights
+        self.uniforms["sea_level"] = self.sea_level
+        self.uniforms["seed"] = self.seed
+
+    def set_sun_direction(self, direction) -> "Planet":
+        self.sun_direction = _planet_sun_direction(direction)
+        self.set_uniform(recurse=False, sun_direction=self.sun_direction)
+        return self
+
+    def set_ocean_color(self, color) -> "Planet":
+        self.ocean_color = _planet_color_rgb(color)
+        self.set_uniform(recurse=False, ocean_color=self.ocean_color)
+        return self
+
+    def set_land_color(self, color) -> "Planet":
+        self.land_color = _planet_color_rgb(color)
+        self.set_uniform(recurse=False, land_color=self.land_color)
+        return self
+
+    def set_ice_color(self, color) -> "Planet":
+        self.ice_color = _planet_color_rgb(color)
+        self.set_uniform(recurse=False, ice_color=self.ice_color)
+        return self
+
+    def set_cloud_color(self, color) -> "Planet":
+        self.cloud_color = _planet_color_rgb(color)
+        self.set_uniform(recurse=False, cloud_color=self.cloud_color)
+        return self
+
+    def set_atmosphere_color(self, color) -> "Planet":
+        self.atmosphere_color = _planet_color_rgb(color)
+        self.set_uniform(recurse=False, atmosphere_color=self.atmosphere_color)
+        return self
+
+    def set_colors(
+        self,
+        ocean_color=None,
+        land_color=None,
+        ice_color=None,
+        cloud_color=None,
+        atmosphere_color=None,
+    ) -> "Planet":
+        if ocean_color is not None:
+            self.set_ocean_color(ocean_color)
+        if land_color is not None:
+            self.set_land_color(land_color)
+        if ice_color is not None:
+            self.set_ice_color(ice_color)
+        if cloud_color is not None:
+            self.set_cloud_color(cloud_color)
+        if atmosphere_color is not None:
+            self.set_atmosphere_color(atmosphere_color)
+        return self
+
+    def set_cloud_amount(self, cloud_amount: float) -> "Planet":
+        self.cloud_amount = _planet_finite_float("cloud_amount", cloud_amount)
+        self.set_uniform(recurse=False, cloud_amount=self.cloud_amount)
+        return self
+
+    def set_cloud_speed(self, cloud_speed: float) -> "Planet":
+        self.cloud_speed = _planet_finite_float("cloud_speed", cloud_speed)
+        self.set_uniform(recurse=False, cloud_speed=self.cloud_speed)
+        return self
+
+    def set_atmosphere(self, atmosphere: float) -> "Planet":
+        self.atmosphere = _planet_finite_float("atmosphere", atmosphere)
+        self.set_uniform(recurse=False, atmosphere=self.atmosphere)
+        return self
+
+    def set_night_lights(self, night_lights: float) -> "Planet":
+        self.night_lights = _planet_finite_float("night_lights", night_lights)
+        self.set_uniform(recurse=False, night_lights=self.night_lights)
+        return self
+
+    def set_sea_level(self, sea_level: float) -> "Planet":
+        self.sea_level = _planet_finite_float("sea_level", sea_level)
+        self.set_uniform(recurse=False, sea_level=self.sea_level)
+        return self
+
+    def set_seed(self, seed: float) -> "Planet":
+        self.seed = _planet_finite_float("seed", seed)
+        self.set_uniform(recurse=False, seed=self.seed)
+        return self
+
+    @property
+    def animate(self) -> _PlanetAnimateBuilder:
+        return _PlanetAnimateBuilder(self)
 
 
 class Torus(Surface):

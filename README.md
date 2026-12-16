@@ -8,10 +8,11 @@ Sine features over Manim:
 - Audio synced to timeline for easy voiceover synchronization `self.add_sound("sound.wav")`
 - Skybox object (for cool visuals like a space skybox) `self.add(Skybox("skybox.png"))`
 - Procedural Skybox object for custom shaders `self.add(SpaceSkybox() # example procedural space skybox`
+- Procedural planets (useful for astrophysics animations)
 - Quickly make shaders for objects (fragment and vertex!)
 - Post processing effects
 - Bloom (looks nice) `self.add_bloom(intensity=3.0, threshold=0.52, radius=5.0)`
-- Zones system (easy animation of multiple concepts in one single scene)
+- Zones and subzones system (easy animation of multiple concepts in one single scene)
 - Styles and themes for objects 
 - Upgraded library requirements to fix ManimGL's requirement of "setuptools<81" among others
 - Convenience functions like automatically making the camera face an object
@@ -35,11 +36,16 @@ You make a zone
 zone1 = self.add_zone("zone1") # This creates a new zone and moves to it
 zone1.play(ShowCreation(Text("test")))
 # You can even give it a direction on how to face the zone
-zone2 = self.add_zone("zone2",camera_direction=OUT) # makes a new zone that is automatically placed next to the previous one, and makes the camera face it
+zone2 = self.add_zone("zone2",camera_direction=UP+OUT) # makes a new zone that is automatically placed next to the previous one, and makes the camera face it
+# Camera direction lets you say from what angle to look at the zone (default is straight from UP)
 zone1.play(ShowCreation(Text("test2")))
 self.go_to_zone("zone1") # And you go back to the first one to explain it further
-```
 
+# You can even add smaller subzones inside of the zones to explain parts of concepts that automatically scale objects added to them
+subzone = zone1.add_subzone(scale=2, offset=LEFT) # Camera will do a 2x zoom by getting physically closer to the zone, and will go 1 unit to the left
+subzone.play(DrawBorderAndThenFill("subzone"))
+```
+More info in USAGE.md.
 
 ## Styles and Themes
 Phanim implements a Style and Theme system that gives custom looks to VMObjects (style) or full scenes (theme) for more originality.

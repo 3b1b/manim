@@ -42,10 +42,16 @@ Field lines are currently not realtime-renderable. They are too slow, and CPU is
 A long-term goal could be implementing a way to GPU-accelerate complex MObjects like Field Lines.
 This would involve a big restructure and a system to convert python expressions into wgsl shaders.
 
+## Importing 3D models (gltf and the like)
+This could need physically based rendering implemented first if we want it to look nice
+
+## Physics and chemistry related mobjects
+Including but not limited to:
+- Element mobject (chemical elements)
+- Bohr and quantum Atom mobjects (3D and 2D?)
+- 3D Particle mobject (mostly a vibrating sphere for visual purposes only with a sign (like - for electrons, + for positrons, and the symbol for other subatomic particles))
+- Black holes, stars, and other celestial bodies
+
 ## Small additions
 
-- [ ] Add a procedural semirealistic planet shader for scenes involving outer space (gravitation concepts mainly). Should allow to make planets without needing textures
-
 ## ToDo
-- [x] Double check performance of the new FieldLines
-- [x] Improve the support of typst 
