@@ -434,6 +434,11 @@ class ImplicitSurface(Surface):
         self.z_range = tuple(float(value) for value in z_range)
         self.grid_resolution = self._normalize_resolution(resolution)
         self.level = float(level)
+        from phanimlib import _engine
+
+        self._rust_enabled = _engine.subsystem_engine("implicit_surface") == "rust"
+        self._lowered_for = None
+        self._lowered_program = None
         super().__init__(
             color=color,
             u_range=(0.0, 1.0),
@@ -477,6 +482,8 @@ class ImplicitSurface(Surface):
         if not callable(func):
             raise TypeError("ImplicitSurface needs a callable func(x, y, z)")
         self.func = func
+        self._lowered_for = None
+        self._lowered_program = None
         return self.rebuild()
 
     def set_bounds(
@@ -509,28 +516,89 @@ class ImplicitSurface(Surface):
     def rebuild(self) -> Self:
         """Sample the function on the grid and replace the mesh with the new surface."""
         nx, ny, nz = self.grid_resolution
-        xs = np.linspace(self.x_range[0], self.x_range[1], nx)
-        ys = np.linspace(self.y_range[0], self.y_range[1], ny)
-        zs = np.linspace(self.z_range[0], self.z_range[1], nz)
-        X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
-        values = np.asarray(self.func(X, Y, Z), dtype=np.float64)
-        try:
-            values = np.broadcast_to(values, X.shape)
-        except ValueError as error:
-            raise ValueError(
-                "ImplicitSurface func must return values broadcastable to the "
-                f"sampling grid {X.shape}, got shape {values.shape}"
-            ) from error
-        field = np.ascontiguousarray(values - self.level, dtype=np.float64)
+        use_rust = getattr(self, "_rust_enabled", False)
+        if use_rust and self._lowered_for is not self.func:
+            from phanimlib._engine.expr import try_lower_function
 
-        key = self._mesh_key(field)
+            self._lowered_for = self.func
+            self._lowered_program = try_lower_function(self.func, expected_arity=3)
+
+        xs = ys = zs = None
+        if use_rust and self._lowered_program is not None:
+            from phanimlib import _phanim
+
+            lowered = self._lowered_program
+            bindings = lowered.evaluate_bindings()
+            field_flat, key = _phanim.implicit_sample_compiled(
+                lowered.program,
+                bindings,
+                self.x_range,
+                self.y_range,
+                self.z_range,
+                self.grid_resolution,
+                self.level,
+            )
+            key = bytes(key)
+
+            def build_points():
+                points_flat = _phanim.implicit_mesh_only(
+                    field_flat,
+                    self.x_range,
+                    self.y_range,
+                    self.z_range,
+                    self.grid_resolution,
+                )
+                return np.asarray(points_flat, dtype=np.float32).reshape(-1, 3)
+        else:
+            xs = np.linspace(self.x_range[0], self.x_range[1], nx)
+            ys = np.linspace(self.y_range[0], self.y_range[1], ny)
+            zs = np.linspace(self.z_range[0], self.z_range[1], nz)
+            X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
+            values = np.asarray(self.func(X, Y, Z), dtype=np.float64)
+            try:
+                values = np.broadcast_to(values, X.shape)
+            except ValueError as error:
+                raise ValueError(
+                    "ImplicitSurface func must return values broadcastable to the "
+                    f"sampling grid {X.shape}, got shape {values.shape}"
+                ) from error
+            field = np.ascontiguousarray(values - self.level, dtype=np.float64)
+            if use_rust:
+                from phanimlib import _phanim
+
+                field_flat = field.reshape(-1)
+                key = bytes(
+                    _phanim.implicit_mesh_key(
+                        field_flat,
+                        self.x_range,
+                        self.y_range,
+                        self.z_range,
+                        self.grid_resolution,
+                    )
+                )
+
+                def build_points():
+                    points_flat = _phanim.implicit_mesh_only(
+                        field_flat,
+                        self.x_range,
+                        self.y_range,
+                        self.z_range,
+                        self.grid_resolution,
+                    )
+                    return np.asarray(points_flat, dtype=np.float32).reshape(-1, 3)
+            else:
+                key = self._mesh_key(field)
+
+                def build_points():
+                    return _marching_cubes(field, xs, ys, zs)
+
         cached = self._cache.get(key)
         if cached is not None:
             self._cache.move_to_end(key)
             ImplicitSurface._cache_hits += 1
             points = cached
         else:
-            points = _marching_cubes(field, xs, ys, zs)
+            points = build_points()
             ImplicitSurface._cache_misses += 1
             self._cache[key] = points
             while len(self._cache) > self._cache_limit:

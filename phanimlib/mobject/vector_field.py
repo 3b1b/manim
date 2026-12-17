@@ -645,6 +645,16 @@ class FieldLines(VGroup):
         self.arrows = VGroup()
         self.add(self.lines, self.arrows)
 
+        from phanimlib import _engine
+
+        self._rust_enabled = _engine.subsystem_engine("field_lines") == "rust"
+        self._rust_state = None
+        self._lowered_field = None
+        if self._rust_enabled:
+            from phanimlib._engine.expr import try_lower_function
+
+            self._lowered_field = try_lower_function(func, expected_arity=1)
+
         self.paths: list[np.ndarray] = []
         self.magnitudes: list[np.ndarray] = []
         self.draw_lines()
@@ -992,6 +1002,13 @@ class FieldLines(VGroup):
         initial_points: np.ndarray,
         signs: np.ndarray,
     ) -> tuple[list[np.ndarray], list[np.ndarray]]:
+        if (
+            getattr(self, "_rust_enabled", False)
+            and getattr(self, "_affine_mapping", None) is not None
+        ):
+            from phanimlib._engine.field_lines import trace_rows_rust
+
+            return trace_rows_rust(self, initial_points, signs)
         if self.quality == "fast":
             return self._integrate_adaptive_batch(initial_points, signs)
         return self._integrate_batch(initial_points, signs, abs(self.step_size))
@@ -1003,6 +1020,15 @@ class FieldLines(VGroup):
             return [], []
         sign = 1.0 if step >= 0 else -1.0
         signs = np.full(n_seeds, sign)
+        if (
+            getattr(self, "_rust_enabled", False)
+            and getattr(self, "_affine_mapping", None) is not None
+        ):
+            from phanimlib._engine.field_lines import trace_rows_rust
+
+            return trace_rows_rust(
+                self, self.seed_points, signs, step_abs_override=abs(step),
+            )
         return self._integrate_batch(self.seed_points, signs, abs(step))
 
     def _trace_slot_paths(self) -> tuple[list[int], list[np.ndarray], list[np.ndarray]]:

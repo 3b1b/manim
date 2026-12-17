@@ -1,0 +1,13 @@
+[package]
+name = "phanim-expr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Expression IR evaluator for compiled Python field functions"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = "1"

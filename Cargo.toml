@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/phanim-core",
+    "crates/phanim-expr",
+    "crates/phanim-python",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.97"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

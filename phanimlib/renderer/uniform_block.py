@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 from phanimlib.utils.structured_array import StructuredArray
+from phanimlib._engine import layout as _layout
 
 from typing import TYPE_CHECKING
 
@@ -35,7 +36,7 @@ COMMON_UNIFORMS = (
 )
 # What a block member of each size is called in a shader. A mat4 is in there, being four vec4
 # columns and nothing else; a mat3 is not, its columns being padded out to vec4.
-BLOCK_MEMBER_TYPES = {1: "f32", 2: "vec2f", 3: "vec3f", 4: "vec4f", 16: "mat4x4f"}
+BLOCK_MEMBER_TYPES = _layout.BLOCK_MEMBER_TYPES
 # A block puts its array elements four floats apart whatever they hold, so anything narrower
 # is declared as a vec4f and read from its first components.
 ARRAY_ELEMENT_SIZE = 4
@@ -91,18 +92,7 @@ def uniform_block_code(dtype: np.dtype) -> str:
     for everything declared here, so the padding uniform_block_dtype inserted is left out and
     the compiler arrives at the same offsets.
     """
-    lines = []
-    for name in dtype.names:
-        if name.startswith("_"):
-            continue
-        shape = dtype.fields[name][0].shape
-        if len(shape) == 2:
-            count, size = shape
-            lines.append(f"    {name}: array<{BLOCK_MEMBER_TYPES[size]}, {count}>,")
-        else:
-            size = shape[0] if shape else 1
-            lines.append(f"    {name}: {BLOCK_MEMBER_TYPES[size]},")
-    return "\n".join(lines)
+    return _layout.uniform_block_code(dtype)
 
 
 class Uniforms(StructuredArray):

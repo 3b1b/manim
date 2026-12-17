@@ -1,0 +1,138 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Rust checks
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Install Rust toolchain
+      uses: dtolnay/rust-toolchain@v1
+      with:
+        toolchain: "1.97.1"
+        components: rustfmt, clippy
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v10.4.2
+      with:
+        version: latest-known
+        require-checksums: true
+        python-version: "3.12"
+
+    - name: Point PyO3 at Python
+      run: echo "PYO3_PYTHON=$(uv python find 3.12)" >> "$GITHUB_ENV"
+
+    - name: Check formatting
+      run: cargo fmt --check
+
+    - name: Clippy workspace
+      run: cargo clippy --workspace --all-targets -- -D warnings
+
+    - name: Clippy Python bindings
+      run: cargo clippy -p phanim-python --features extension-module --all-targets -- -D warnings
+
+    - name: Rust tests
+      run: cargo test --workspace
+
+  tests:
+    name: Python tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Install Rust toolchain
+      uses: dtolnay/rust-toolchain@v1
+      with:
+        toolchain: "1.97.1"
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v10.4.2
+      with:
+        version: latest-known
+        require-checksums: true
+        python-version: "3.12"
+
+    - name: Install Linux system libraries
+      if: runner.os == 'Linux'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y ffmpeg libpango1.0-dev libcairo2-dev pkg-config
+
+    - name: Build extension and install dependencies
+      run: uv sync --extra typst
+
+    - name: Run CPU test suite
+      run: uv run python -m unittest discover -s tests
+
+  wheels:
+    name: Wheel (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.12", "3.13", "3.14"]
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Install Rust toolchain
+      uses: dtolnay/rust-toolchain@v1
+      with:
+        toolchain: "1.97.1"
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v10.4.2
+      with:
+        version: latest-known
+        require-checksums: true
+
+    - name: Build wheel
+      run: uv build --wheel --python ${{ matrix.python }} --out-dir dist
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: dist-wheels-${{ matrix.os }}-${{ matrix.python }}
+        path: dist/*.whl
+        if-no-files-found: error
+
+  sdist:
+    name: Source distribution
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Install Rust toolchain
+      uses: dtolnay/rust-toolchain@v1
+      with:
+        toolchain: "1.97.1"
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v10.4.2
+      with:
+        version: latest-known
+        require-checksums: true
+        python-version: "3.12"
+
+    - name: Check that uv.lock matches pyproject.toml
+      run: uv lock --check
+
+    - name: Build sdist
+      run: uv build --sdist --out-dir dist
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: dist-sdist
+        path: dist/*.tar.gz
+        if-no-files-found: error

@@ -18,6 +18,14 @@ if TYPE_CHECKING:
     from phanimlib.typing import ManimColor, Vect3, Vect4, Vect3Array, Vect4Array, NDArray
 
 
+def _core():
+    from phanimlib import _engine
+    if not _engine.core_enabled():
+        return None
+    from phanimlib import _phanim
+    return _phanim
+
+
 def color_to_rgb(color: ManimColor) -> Vect3:
     if isinstance(color, str):
         return hex_to_rgb(color)
@@ -43,10 +51,25 @@ def rgba_to_color(rgba: Vect4) -> Color:
 
 
 def rgb_to_hex(rgb: Vect3 | Sequence[float]) -> str:
+    core = _core()
+    if core is not None:
+        try:
+            arr = np.asarray(rgb, dtype=np.float64)
+            if (arr.ndim == 1 and arr.shape == (3,)
+                    and np.all((arr >= 0.0) & (arr <= 1.0))):
+                return core.color_rgb_to_hex(np.ascontiguousarray(arr))
+        except Exception:
+            pass
     return rgb2hex(rgb, force_long=True).upper()
 
 
 def hex_to_rgb(hex_code: str) -> Vect3:
+    core = _core()
+    if core is not None and isinstance(hex_code, str):
+        try:
+            return np.asarray(core.color_hex_to_rgb(hex_code), dtype=np.float64)
+        except Exception:
+            pass
     return np.array(hex2rgb(hex_code))
 
 
@@ -152,6 +175,19 @@ def get_colormap_from_colors(colors: Iterable[ManimColor]) -> Callable[[Sequence
     rgbas = np.array([color_to_rgba(color) for color in colors])
 
     def func(values):
+        core = _core()
+        if core is not None and len(rgbas) > 0:
+            try:
+                vals = np.asarray(values, dtype=np.float64)
+                if (vals.ndim == 1 and isinstance(values, (np.ndarray, list, tuple))
+                        and np.isfinite(vals).all()):
+                    flat = core.color_lookup(
+                        np.ascontiguousarray(rgbas, dtype=np.float64),
+                        np.ascontiguousarray(vals),
+                    )
+                    return np.asarray(flat, dtype=np.float64).reshape((len(vals), 4))
+            except Exception:
+                pass
         alphas = np.clip(values, 0, 1)
         scaled_alphas = alphas * (len(rgbas) - 1)
         indices = scaled_alphas.astype(int)

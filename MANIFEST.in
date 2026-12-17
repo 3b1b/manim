@@ -1,2 +1,0 @@
-graft phanimlib
-recursive-exclude phanimlib *.pyc *.DS_Store

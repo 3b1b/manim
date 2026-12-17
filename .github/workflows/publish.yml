@@ -8,15 +8,48 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build sdist and wheel
-    runs-on: ubuntu-latest
-
+  wheels:
+    name: Build wheel (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.12", "3.13", "3.14"]
     steps:
     - uses: actions/checkout@v6
 
-    # uv reads pyproject.toml and uv.lock. setup-uv publishes no floating major
-    # tag after v8, so pin a full release.
+    - name: Install Rust toolchain
+      uses: dtolnay/rust-toolchain@v1
+      with:
+        toolchain: "1.97.1"
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v10.4.2
+      with:
+        version: latest-known
+        require-checksums: true
+
+    - name: Build wheel
+      run: uv build --wheel --python ${{ matrix.python }} --out-dir dist
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: dist-wheels-${{ matrix.os }}-${{ matrix.python }}
+        path: dist/*.whl
+        if-no-files-found: error
+
+  sdist:
+    name: Build sdist
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Install Rust toolchain
+      uses: dtolnay/rust-toolchain@v1
+      with:
+        toolchain: "1.97.1"
+
     - name: Install uv
       uses: astral-sh/setup-uv@v10.4.2
       with:
@@ -27,18 +60,18 @@ jobs:
     - name: Check that uv.lock matches pyproject.toml
       run: uv lock --check
 
-    - name: Build sdist and wheel
-      run: uv build
+    - name: Build sdist
+      run: uv build --sdist --out-dir dist
 
     - uses: actions/upload-artifact@v7
       with:
-        name: dist
-        path: dist/
+        name: dist-sdist
+        path: dist/*.tar.gz
         if-no-files-found: error
 
   publish:
     name: Publish to PyPI
-    needs: build
+    needs: [wheels, sdist]
     runs-on: ubuntu-latest
 
     # Trusted publishing: PyPI no longer accepts a username and password.
@@ -56,8 +89,9 @@ jobs:
     steps:
     - uses: actions/download-artifact@v8
       with:
-        name: dist
+        pattern: dist-*
         path: dist/
+        merge-multiple: true
 
     - name: Install uv
       uses: astral-sh/setup-uv@v10.4.2

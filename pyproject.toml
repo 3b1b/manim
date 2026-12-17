@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools>=77", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["maturin>=1.16,<2.0"]
+build-backend = "maturin"
 
 [project]
 name = "phanimgl"
@@ -65,8 +65,14 @@ Homepage = "https://github.com/jxqu3/phanim"
 Documentation = "https://3b1b.github.io/manim/" # For now, we can use ManimGL's documentation as a placeholder until Phanim has its own.
 "Source Code" = "https://github.com/jxqu3/phanim"
 
-[tool.setuptools.packages.find]
-include = ["phanimlib*"]
-
-[tool.setuptools.package-data]
-phanimlib = ["*.yml", "shaders/*.wgsl", "shaders/inserts/*.wgsl"]
+[tool.maturin]
+python-source = "."
+manifest-path = "crates/phanim-python/Cargo.toml"
+module-name = "phanimlib._phanim"
+features = ["extension-module"]
+include = [
+    "phanimlib/*.yml",
+    "phanimlib/shaders/*.wgsl",
+    "phanimlib/shaders/inserts/*.wgsl",
+    "phanimlib/shaders/inserts/NOTE.md",
+]

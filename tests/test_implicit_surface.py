@@ -1,11 +1,15 @@
+import os
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
+from phanimlib import _engine, _phanim
 from phanimlib.mobject.implicit_surface import (
     EDGE_VERTICES,
     ImplicitSurface,
     TRI_ROWS,
+    _marching_cubes,
 )
 
 
@@ -29,6 +33,27 @@ def make_sphere(resolution=24):
         z_range=(-1.3, 1.3),
         resolution=resolution,
     )
+
+
+def plane_field(x, y, z):
+    return z
+
+
+def gyroid_callback_field(x, y, z):
+    return gyroid_field(x, y, z)
+
+
+def make_with_engine(engine, func, resolution=16, level=0.0):
+    with patch.dict(os.environ, {"PHANIM_ENGINE": engine}, clear=False):
+        ImplicitSurface.clear_cache()
+        return ImplicitSurface(
+            func,
+            x_range=(-1.3, 1.3),
+            y_range=(-1.3, 1.3),
+            z_range=(-1.3, 1.3),
+            resolution=resolution,
+            level=level,
+        )
 
 
 class ImplicitSurfaceTests(unittest.TestCase):
@@ -129,6 +154,82 @@ class ImplicitSurfaceTests(unittest.TestCase):
         coarse = make_sphere(resolution=10)
         fine = make_sphere(resolution=20)
         self.assertLess(coarse.get_num_triangles(), fine.get_num_triangles())
+
+    def test_rust_and_python_meshes_match(self):
+        if not _engine.extension_available():
+            self.skipTest("Rust extension is not available")
+        for func, resolution, level in (
+            (sphere_field, 18, 0.0),
+            (plane_field, 12, 0.25),
+            (gyroid_field, 16, 0.4),
+        ):
+            with self.subTest(func=func.__name__):
+                python_surface = make_with_engine("python", func, resolution, level)
+                rust_surface = make_with_engine("rust", func, resolution, level)
+                python_points = python_surface.get_points()
+                rust_points = rust_surface.get_points()
+                self.assertEqual(rust_points.shape, python_points.shape)
+                self.assertEqual(rust_points.dtype, python_points.dtype)
+                np.testing.assert_allclose(rust_points, python_points, atol=1e-5)
+
+    def test_rust_compiled_and_callback_meshes_match(self):
+        if not _engine.extension_available():
+            self.skipTest("Rust extension is not available")
+        compiled = make_with_engine("rust", gyroid_field, 16, 0.4)
+        self.assertIsNotNone(compiled._lowered_program)
+        callback = make_with_engine("rust", gyroid_callback_field, 16, 0.4)
+        self.assertIsNone(callback._lowered_program)
+        np.testing.assert_allclose(
+            callback.get_points(), compiled.get_points(), atol=1e-4,
+        )
+
+    def test_rust_mesh_key_matches_python_key(self):
+        if not _engine.extension_available():
+            self.skipTest("Rust extension is not available")
+        xs = np.linspace(-1.3, 1.3, 8)
+        ys = np.linspace(-1.3, 1.3, 8)
+        zs = np.linspace(-1.3, 1.3, 8)
+        X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
+        field = np.ascontiguousarray(sphere_field(X, Y, Z) - 0.2, dtype=np.float64)
+        surface = make_with_engine("python", sphere_field, 8, 0.2)
+        expected = surface._mesh_key(field)
+        actual = bytes(
+            _phanim.implicit_mesh_key(
+                field.reshape(-1),
+                (-1.3, 1.3),
+                (-1.3, 1.3),
+                (-1.3, 1.3),
+                (8, 8, 8),
+            )
+        )
+        self.assertEqual(actual, expected)
+
+    def test_rust_marching_cubes_matches_python_array(self):
+        xs = np.linspace(-1.3, 1.3, 12)
+        ys = np.linspace(-1.3, 1.3, 12)
+        zs = np.linspace(-1.3, 1.3, 12)
+        X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
+        field = np.ascontiguousarray(sphere_field(X, Y, Z), dtype=np.float64)
+        expected = _marching_cubes(field, xs, ys, zs)
+        flat = _phanim.implicit_mesh_only(
+            field.reshape(-1), (-1.3, 1.3), (-1.3, 1.3), (-1.3, 1.3), (12, 12, 12),
+        )
+        actual = np.asarray(flat, dtype=np.float32).reshape(-1, 3)
+        np.testing.assert_allclose(actual, expected, atol=1e-5)
+
+    def test_rust_cache_hits_and_misses(self):
+        if not _engine.extension_available():
+            self.skipTest("Rust extension is not available")
+        for engine in ("python", "rust"):
+            with self.subTest(engine=engine), patch.dict(
+                os.environ, {"PHANIM_ENGINE": engine}, clear=False,
+            ):
+                ImplicitSurface.clear_cache()
+                make_sphere(resolution=12)
+                self.assertEqual(ImplicitSurface.cache_info()["misses"], 1)
+                make_sphere(resolution=12)
+                info = ImplicitSurface.cache_info()
+                self.assertEqual((info["hits"], info["misses"], info["size"]), (1, 1, 1))
 
 
 if __name__ == "__main__":

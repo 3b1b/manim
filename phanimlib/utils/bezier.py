@@ -25,6 +25,30 @@ if TYPE_CHECKING:
 CLOSED_THRESHOLD = 0.001
 
 
+def _core():
+    from phanimlib import _engine
+    if not _engine.core_enabled():
+        return None
+    from phanimlib import _phanim
+    return _phanim
+
+
+def _point_matrix(points):
+    """Return a contiguous float64 (N, dim) array and row shape when safe to route."""
+    if isinstance(points, np.ndarray):
+        if points.dtype != np.float64 or points.ndim != 2:
+            return None
+        return np.ascontiguousarray(points), points.shape, False
+    if isinstance(points, (list, tuple)) and points and all(
+        isinstance(p, np.ndarray) and p.dtype == np.float64 for p in points
+    ):
+        shape = points[0].shape
+        if all(p.shape == shape for p in points):
+            matrix = np.ascontiguousarray(np.vstack([p.reshape(1, -1) for p in points]))
+            return matrix, (len(points), int(np.prod(shape))), True
+    return None
+
+
 def bezier(
     points: Sequence[float | FloatArray] | VectNArray
 ) -> Callable[[float], float | FloatArray]:
@@ -32,6 +56,23 @@ def bezier(
         raise Exception("bezier cannot be calld on an empty list")
 
     n = len(points) - 1
+    core = _core()
+    if (core is not None and isinstance(points, np.ndarray)
+            and points.dtype == np.float64 and points.ndim == 2):
+        arr = np.ascontiguousarray(points)
+
+        def result(t: float) -> float | FloatArray:
+            if np.ndim(t) == 0:
+                try:
+                    return np.asarray(core.bezier_eval_flat(arr, float(t)))
+                except Exception:
+                    pass
+            return sum(
+                ((1 - t)**(n - k)) * (t**k) * choose(n, k) * point
+                for k, point in enumerate(points)
+            )
+
+        return result
 
     def result(t: float) -> float | FloatArray:
         return sum(
@@ -59,6 +100,21 @@ def partial_bezier_points(
     if a == 1:
         return [points[-1]] * len(points)
 
+    core = _core()
+    if core is not None:
+        matrix = _point_matrix(points)
+        if matrix is not None:
+            arr, shape, was_list = matrix
+            try:
+                flat = core.bezier_partial(arr, float(a), float(b))
+                result = np.asarray(flat).reshape(arr.shape)
+                if was_list:
+                    element_shape = points[0].shape
+                    return [row.reshape(element_shape) for row in result]
+                return [result[i] for i in range(result.shape[0])]
+            except Exception:
+                pass
+
     a_to_1 = [
         bezier(points[i:])(a)
         for i in range(len(points))
@@ -80,6 +136,23 @@ def partial_quadratic_bezier_points(
     if a == 1:
         return 3 * [points[-1]]
 
+    core = _core()
+    if core is not None:
+        matrix = _point_matrix(points)
+        if matrix is not None and matrix[0].shape[0] == 3:
+            arr, shape, was_list = matrix
+            try:
+                flat = core.bezier_partial_quadratic(
+                    arr, float(a), float(b)
+                )
+                result = np.asarray(flat).reshape((3, arr.shape[1]))
+                if was_list:
+                    element_shape = points[0].shape
+                    return [row.reshape(element_shape) for row in result]
+                return [result[i] for i in range(3)]
+            except Exception:
+                pass
+
     def curve(t):
         return points[0] * (1 - t) * (1 - t) + 2 * points[1] * t * (1 - t) + points[2] * t * t
     # bezier(points)
@@ -95,6 +168,30 @@ def partial_quadratic_bezier_points(
 
 
 def interpolate(start: Scalable, end: Scalable, alpha: float | VectN) -> Scalable:
+    core = _core()
+    if (core is not None and isinstance(start, np.ndarray) and isinstance(end, np.ndarray)
+            and start.dtype == np.float64 and end.dtype == np.float64
+            and start.ndim >= 1 and start.shape == end.shape):
+        try:
+            s = np.ascontiguousarray(start).ravel()
+            e = np.ascontiguousarray(end).ravel()
+            if isinstance(alpha, np.ndarray):
+                if alpha.ndim == 0:
+                    flat = core.bezier_interpolate_flat(s, e, float(alpha))
+                elif alpha.dtype == np.float64 and alpha.shape == start.shape:
+                    flat = core.bezier_interpolate_arrays(
+                        s, e, np.ascontiguousarray(alpha).ravel()
+                    )
+                else:
+                    flat = None
+            elif np.ndim(alpha) == 0:
+                flat = core.bezier_interpolate_flat(s, e, float(alpha))
+            else:
+                flat = None
+            if flat is not None:
+                return np.asarray(flat).reshape(start.shape)
+        except Exception:
+            pass
     try:
         return (1 - alpha) * start + alpha * end
     except TypeError:
@@ -151,10 +248,44 @@ def integer_interpolate(
 
 
 def mid(start: Scalable, end: Scalable) -> Scalable:
+    core = _core()
+    if (core is not None and isinstance(start, np.ndarray) and isinstance(end, np.ndarray)
+            and start.dtype == np.float64 and end.dtype == np.float64
+            and start.ndim >= 1 and start.shape == end.shape):
+        try:
+            flat = core.bezier_mid_flat(
+                np.ascontiguousarray(start).ravel(),
+                np.ascontiguousarray(end).ravel(),
+            )
+            return np.asarray(flat).reshape(start.shape)
+        except Exception:
+            pass
     return (start + end) / 2.0
 
 
 def inverse_interpolate(start: Scalable, end: Scalable, value: Scalable) -> np.ndarray:
+    core = _core()
+    if core is not None:
+        try:
+            if (isinstance(value, np.ndarray) and value.dtype == np.float64
+                    and value.ndim >= 1 and np.ndim(start) == 0 and np.ndim(end) == 0):
+                flat_value = np.ascontiguousarray(value).ravel()
+                flat_start = np.full(flat_value.shape, float(start), dtype=np.float64)
+                flat_end = np.full(flat_value.shape, float(end), dtype=np.float64)
+                flat = core.bezier_inverse_flat(flat_start, flat_end, flat_value)
+                return np.asarray(flat).reshape(value.shape)
+            if (isinstance(start, np.ndarray) and isinstance(end, np.ndarray)
+                    and isinstance(value, np.ndarray) and start.dtype == np.float64
+                    and end.dtype == np.float64 and value.dtype == np.float64
+                    and start.ndim >= 1 and start.shape == end.shape == value.shape):
+                flat = core.bezier_inverse_flat(
+                    np.ascontiguousarray(start).ravel(),
+                    np.ascontiguousarray(end).ravel(),
+                    np.ascontiguousarray(value).ravel(),
+                )
+                return np.asarray(flat).reshape(start.shape)
+        except Exception:
+            pass
     return np.true_divide(value - start, end - start)
 
 
@@ -172,6 +303,15 @@ def match_interpolate(
 
 
 def quadratic_bezier_points_for_arc(angle: float, n_components: int = 8):
+    core = _core()
+    if (core is not None and isinstance(n_components, (int, np.integer))
+            and not isinstance(n_components, bool) and int(n_components) > 0):
+        try:
+            n = int(n_components)
+            flat = core.bezier_arc(float(angle), n)
+            return np.asarray(flat).reshape((2 * n + 1, 3))
+        except Exception:
+            pass
     n_points = 2 * n_components + 1
     angles = np.linspace(0, angle, n_points)
     points = np.array([np.cos(angles), np.sin(angles), np.zeros(n_points)]).T
@@ -202,6 +342,14 @@ def approx_smooth_quadratic_bezier_handles(
         return points[0]
     elif len(points) == 2:
         return midpoint(*points)
+    core = _core()
+    if (core is not None and isinstance(points, np.ndarray)
+            and points.dtype == np.float64 and points.ndim == 2):
+        try:
+            flat = core.bezier_approx_handles(np.ascontiguousarray(points))
+            return np.asarray(flat).reshape((len(points) - 1, points.shape[1]))
+        except Exception:
+            pass
     smooth_to_right, smooth_to_left = [
         0.25 * ps[0:-2] + ps[1:-1] - 0.25 * ps[2:]
         for ps in (points, points[::-1])

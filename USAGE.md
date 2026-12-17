@@ -12,7 +12,9 @@ This repository is a local, editable installation of ManimGL. It requires Python
 
 ## Install
 
-This is a Python project. Its metadata and dependencies live in `pyproject.toml`, and the exact versions live in `uv.lock`. [`uv`](https://docs.astral.sh/uv/getting-started/installation/) reads both files and builds the environment for you. It needs Python 3.12 or newer, and `uv` can download that Python for you.
+This is a Python project with a Rust extension. Its metadata and dependencies live in `pyproject.toml`, and the exact versions live in `uv.lock`. [`uv`](https://docs.astral.sh/uv/getting-started/installation/) reads both files and builds the environment for you. It needs Python 3.12 or newer, and `uv` can download that Python for you.
+
+Building this checkout needs the Rust stable toolchain (pinned to 1.97.1 in `rust-toolchain.toml`). Install it with [rustup](https://rustup.rs/). End users who install a binary wheel do not need Rust.
 
 From the repository directory, run one command:
 
@@ -20,7 +22,7 @@ From the repository directory, run one command:
 uv sync
 ```
 
-This makes `.venv`, installs the dependencies at the versions in `uv.lock`, and installs this checkout in editable mode. Editable mode means changes to this checkout are used directly by the environment.
+This makes `.venv`, installs the dependencies at the versions in `uv.lock`, and builds and installs this checkout in editable mode with `maturin`. The first build compiles the Rust extension (`phanimlib._phanim`) and can take a little time. Editable mode means changes to this checkout are used directly by the environment; Rust changes need another `uv sync`.
 
 To enable Typst as well, add the optional extra:
 
@@ -38,7 +40,17 @@ uv run phanim example_scenes.py OpeningManimExample
 
 To add a package, run `uv add <name>`. It writes the requirement to `pyproject.toml` and updates `uv.lock`. Use `uv remove <name>` to take a package out again.
 
-`pip` works too. In an environment with Python 3.12, run `pip install -e .`.
+`pip` works too. In an environment with Python 3.12, run `pip install -e .`. It also needs the Rust toolchain.
+
+Rust checks for development:
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --check
+```
+
+`PHANIM_ENGINE` selects the engine backend (`auto`, `python` or `rust`). With the extension built, phase 1 core math, bezier, color and layout helpers use Rust by default, and `field_lines` and `implicit_surface` use Rust by default; the remaining subsystems stay on Python until their phase gates. Set `PHANIM_ENGINE=python` to use the reference path for comparison. `phanimlib._engine.engine_info()` shows the active engines and available capabilities, and `phanimlib._engine.core_enabled()` reports whether the shared core wrappers use Rust.
 
 You can replace `example_scenes.py OpeningManimExample` with the path to your scene file and the scene class name. To see all command-line options, add `--help`.
 

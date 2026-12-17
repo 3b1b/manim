@@ -62,13 +62,9 @@ def data_layout_code(dtype: np.dtype) -> str:
     vertex attributes: each reads the records of its buffer itself, as a flat array of floats,
     see inserts/read_data.wgsl.
     """
-    return "\n".join([
-        f"const DATA_STRIDE: u32 = {dtype.itemsize // 4}u;",
-        *(
-            f"const DATA_OFFSET_{name}: u32 = {dtype.fields[name][1] // 4}u;"
-            for name in dtype.names
-        ),
-    ])
+    from phanimlib._engine.layout import data_layout_code as _layout_code
+
+    return _layout_code(dtype)
 
 
 # What an image is declared as in a shader, and how its view is bound, see
@@ -145,9 +141,26 @@ def get_colormap_code(rgb_list: Sequence[float]) -> str:
 
 def resample_colors(colors: Sequence, count: int) -> list:
     """The same colors over that many stops, by straight lines between the ones given"""
+    colors = list(colors)
     last = len(colors) - 1
     if last <= 0:
         return [colors[0] if colors else (0.0, 0.0, 0.0)] * count
+    from phanimlib import _engine
+
+    if _engine.core_enabled():
+        from phanimlib import _phanim
+        try:
+            array = np.asarray(colors, dtype=np.float64)
+            if array.ndim == 2:
+                flat = _phanim.color_resample(
+                    np.ascontiguousarray(array), int(count)
+                )
+                resampled_array = np.asarray(flat, dtype=np.float64).reshape(
+                    (int(count), array.shape[1])
+                )
+                return [tuple(row) for row in resampled_array]
+        except Exception:
+            pass
     resampled = []
     for index in range(count):
         position = index * last / (count - 1)

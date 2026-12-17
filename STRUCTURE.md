@@ -52,10 +52,14 @@ surfaces inside `construct()` can briefly delay preview generation.
 | `STRUCTURE.md` | This architecture and file reference. |
 | `example_scenes.py` | Example scenes for the fork's Manim objects and added features. Use it as a working API reference. |
 | `test.py` | Live preview showcase scenes for style modifiers, including `StyleShowcase` and `ColoredPencilShowcase`. |
-| `pyproject.toml` | Project metadata, Python version floor, dependencies (with the optional Typst extra), console entry points, package data, and build backend configuration. |
+| `pyproject.toml` | Project metadata, Python version floor, dependencies (with the optional Typst extra), console entry points, maturin build settings, and file includes. |
 | `uv.lock` | Exact versions of every dependency, for all platforms and Python versions in the supported range. Made by `uv lock`. Commit it. |
 | `.python-version` | The Python version that `uv` uses for this project. |
-| `MANIFEST.in` | Includes the `phanimlib` package files in source distributions. |
+| `Cargo.toml` | Rust workspace manifest with shared package settings and lints. |
+| `Cargo.lock` | Exact Rust dependency versions. Commit it. |
+| `rust-toolchain.toml` | Pinned Rust toolchain (1.97.1) with rustfmt and clippy. |
+| `crates/` | Rust crates: `phanim-core` (`math`, `bezier`, `color`, `layout`, `error` plus field-line solvers and marching cubes), `phanim-expr` (expression IR evaluator), and `phanim-python` (PyO3 bindings for `phanimlib._phanim`, with shared error/panic/NumPy bridge helpers in `bridge.rs`). |
+| `benchmarks/` | Benchmark scripts and `baseline_python.json` used to measure the Rust port. |
 | `LICENSE.md` | Project license. |
 | `logo/` | Logo-generation script and logo images used by project materials. |
 | `skybox.png` | Example HDRI/equirectangular skybox image used by the example scene. |
@@ -77,6 +81,10 @@ surfaces inside `construct()` can briefly delay preview generation.
 | `phanimlib/extract_scene.py` | Finds scene classes in a loaded module, handles scene selection, and starts each selected scene. |
 | `phanimlib/event_keys.py` | Key names and modifier constants used by window event handling. |
 | `phanimlib/typing.py` | Shared type aliases for arrays, colors, selectors, and other engine types. |
+| `phanimlib/_engine/__init__.py` | Backend selection (`PHANIM_ENGINE`), capability flags, `core_enabled()`, `engine_info()`, and extension version lookup. `field_lines` and `implicit_surface` are enabled for Rust; phase 1 core helpers also use Rust unless `PHANIM_ENGINE=python`. |
+| `phanimlib/_engine/expr.py` | Lowers supported Python field functions into the Rust expression IR, with dynamic binding thunks and callback fallback. |
+| `phanimlib/_engine/field_lines.py` | Configures `FieldLinesState` and converts Rust trace arrays back to NumPy paths and magnitudes. |
+| `phanimlib/_engine/layout.py` | Builds structured-array layout descriptors from NumPy dtypes and generates WGSL data-layout constants and uniform-block members through `LayoutSpec` when Rust is enabled. |
 
 #### `phanimlib/scene/`: scene lifecycle and timeline
 
@@ -269,7 +277,17 @@ with the Python-side bind groups.
 | `tests/test_camera_keyframes.py` | Camera keyframe track: holds, interpolation, angle wrapping and unused channels. |
 | `tests/test_camera_follow.py` | `Scene.camera_follow`: approach animation, distance, following, stopping, and timeline restore. |
 | `tests/test_implicit_surface.py` | `ImplicitSurface` extraction, winding, watertightness, level changes, empty fields, and mesh cache. |
+| `tests/test_planet.py`, `tests/test_star.py` | Planet and Star uniform animation and shader-state checks. |
+| `tests/test_typst.py` | Typst import, color, cache, and height checks. |
 | `tests/test_style_postprocess_animation.py` | Live style parameter updates, effect setters, and timeline restoration of style and effect parameters. |
+| `tests/test_public_api.py` | Compares the public API snapshot against `tests/fixtures/public_api.json`. Regenerate with `tests/tools/record_public_api.py` only for deliberate changes. |
+| `tests/test_engine_info.py` | Extension binding and `phanimlib._engine` backend selection checks. |
+| `tests/test_engine_expr.py` | Expression lowering, dynamic bindings, grid/vector parity, and fallback checks. |
+| `tests/test_golden_renders.py` | Renders `tests/golden_scenes.py` and compares against `tests/goldens/` (needs GPU; skips missing tools/goldens). |
+| `tests/parity.py` | Array/frame comparison helpers and CLI scene-run helpers. |
+| `tests/golden_scenes.py` | Small scenes covering vector, surface, texture, post-processing, text, field-line, implicit-surface, and timeline-seek rendering. |
+| `tests/tools/make_goldens.py` | Records golden PNGs into `tests/goldens/`. |
+| `tests/tools/record_public_api.py` | Regenerates `tests/fixtures/public_api.json`. |
 | `tests/scenes.py` | Scene fixtures used by development checks. |
 | `tests/preview_window.py` | Preview-window diagnostic. |
 | `tests/render_compare.py` | Render comparison helper. |

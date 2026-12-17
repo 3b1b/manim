@@ -36,11 +36,17 @@ Three names are easy to mix up:
   run in Git Bash.
 - Bare `python` and `python3` are the Microsoft Store stub, so they fail. Use
   `uv run python`, `uv run phanim`, or `.venv/Scripts/python.exe`.
+- The Rust stable toolchain is pinned to 1.97.1 in `rust-toolchain.toml`.
+  `uv sync` builds the PyO3 extension `phanimlib._phanim` with maturin.
+  End users of binary wheels do not need Rust.
 
 ```sh
-uv sync --extra typst      # make .venv, install deps and this checkout
+uv sync --extra typst      # make .venv, build extension, install this checkout
 uv run phanim example_scenes.py OpeningManimExample
 uv run python -m phanimlib example_scenes.py OpeningManimExample
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --check
 ```
 
 - Plain `uv sync` removes the `typst` extra. Add `--extra typst` to keep Typst
@@ -61,8 +67,26 @@ uv run python -m phanimlib example_scenes.py OpeningManimExample
   *`. Export a new public class here.
 - `phanimlib/shaders/*.wgsl` are loaded at run time. The Python side lives in
   `phanimlib/renderer/`. Change both together.
-- Package data in `pyproject.toml` keeps `*.wgsl`, `*.yml` and the inserts
-  inside the wheel. `MANIFEST.in` grafts `phanimlib/` into the sdist.
+- Package data is configured under `[tool.maturin] include` in `pyproject.toml`;
+  it keeps `*.wgsl`, `*.yml` and the inserts inside the wheel and sdist.
+- `phanimlib/_engine/` holds backend selection and capability flags.
+  `core_enabled()` controls the phase 1 wrappers in `space_ops`, `bezier`,
+  `color`, `shader_source` and `uniform_block`; they call Rust when the
+  extension is present unless `PHANIM_ENGINE=python`. `_engine/layout.py`
+  builds structured-dtype descriptors and shares WGSL layout code generation.
+  `field_lines` and `implicit_surface` resolve to Rust by default when the
+  extension is present; `PHANIM_ENGINE=python` forces the reference path.
+  `_engine/expr.py` lowers simple field functions to Rust IR and falls back
+  to callback evaluation for unsupported Python constructs. See `PLAN.md`
+  for what is finished in each phase.
+- `crates/phanim-core/` is pure Rust with no Python or GPU dependency. It
+  holds shared math, bezier, color and layout modules (`math`, `bezier`,
+  `color`, `layout`, `error`), field-line tracing (`field_lines`), marching
+  cubes (`implicit`), and other shared numerics. `crates/phanim-expr/`
+  evaluates the expression IR; `crates/phanim-python/` holds the PyO3 bindings
+  for `phanimlib._phanim`, including shared NumPy array, error-mapping and
+  panic-guard helpers in `bridge.rs`. Its `extension-module` feature is
+  enabled by maturin, so plain `cargo test --workspace` needs no Python link.
 - Shader or Python constant pairs must agree by hand. See `BUGS.md`, S-10.
 
 `STRUCTURE.md` has the full file map and a table of "where to make common
@@ -70,14 +94,17 @@ changes".
 
 ## Tests
 
-The tests use `unittest`, not `pytest`. There is no pytest config, no dev
-dependency group, and no test job in CI.
+The tests use `unittest`, not `pytest`. There is no pytest config and no dev
+dependency group. `.github/workflows/build.yml` runs Rust checks, the CPU
+suite on three OSes, and the wheel matrix.
 
 ```sh
 uv run python -m unittest discover -s tests
 ```
 
-61 tests, about 8 seconds, no GPU and no window needed. Sources:
+139 tests, about a minute on a development machine; golden render tests run
+only when a GPU adapter, recorded PNGs, and optional tools (Typst, LaTeX) are
+present. Sources:
 
 - `tests/test_timeline.py`
 - `tests/test_sounds.py`
@@ -85,8 +112,24 @@ uv run python -m unittest discover -s tests
 - `tests/test_coordinate_systems.py`
 - `tests/test_field_lines.py`
 - `tests/test_camera_keyframes.py`
+- `tests/test_camera_follow.py`
 - `tests/test_implicit_surface.py`
+- `tests/test_planet.py`, `tests/test_star.py`
+- `tests/test_typst.py`
 - `tests/test_style_postprocess_animation.py`
+- `tests/test_public_api.py` (fixture in `tests/fixtures/public_api.json`,
+  regenerate with `tests/tools/record_public_api.py` only for deliberate API
+  changes)
+- `tests/test_core_math.py` (Math/bezier/color/layout differential,
+  array/GIL and panic-guard tests)
+- `tests/test_engine_info.py`
+- `tests/test_engine_expr.py`
+- `tests/test_golden_renders.py` (goldens in `tests/goldens/`, recorded with
+  `tests/tools/make_goldens.py`)
+
+`tests/parity.py`, `tests/golden_scenes.py` and `tests/tools/` hold test helpers.
+Benchmarks live in `benchmarks/`; run `uv run python benchmarks/run_benchmarks.py`
+to compare against `benchmarks/baseline_python.json`.
 
 Other files in `tests/` are manual checks: `preview_window.py`,
 `render_compare.py`, `readback.py`, `bounding_box.py`, `surface_order.py`.
@@ -118,7 +161,8 @@ Then commit, and publish a GitHub Release with the tag equal to the version
 (`0.1.0a3`, no `v` prefix). `.github/workflows/publish.yml` runs on a
 published release only. A tag push alone starts nothing.
 
-- The workflow builds with `uv build`, then uploads with `uv publish`.
+- The workflow builds per-interpreter wheels for CPython 3.12-3.14 on
+  Windows/macOS/Linux plus an sdist, then uploads with `uv publish`.
 - It uses PyPI trusted publishing. There is no token and no secret. The
   publisher on PyPI must name owner `jxqu3`, repository `phanim`, workflow
   `publish.yml`, environment `pypi`.
@@ -163,6 +207,7 @@ cd docs && make html
 - Match the style of the nearest code. Keep new behaviour beside the closest
   existing feature.
 - When a there's a big feature or process involved, write a detailed step by step plan in PLAN.md, and ask the user to revise it and confirm.
+- Update the status at the top of `PLAN.md` after every phase gate.
 
 # After doing a change
 

@@ -1,8 +1,10 @@
+import os
 import unittest
 from unittest.mock import patch
 
 import numpy as np
 
+from phanimlib import _engine
 from phanimlib.config import manim_config
 from phanimlib.constants import RED
 from phanimlib.mobject.coordinate_systems import CoordinateSystem
@@ -501,6 +503,67 @@ class FieldLinesTests(unittest.TestCase):
         self.assertGreater(len(visible), 0)
         for line in visible:
             np.testing.assert_allclose(line.data["stroke_width"][:, 0], 3.0)
+
+    def make_engine_lines(self, engine, func, **kwargs):
+        with patch.dict(os.environ, {"PHANIM_ENGINE": engine}, clear=False):
+            return FieldLines(func, make_system(**kwargs.pop("system_kwargs", {})), **kwargs)
+
+    def test_rust_and_python_engines_match(self):
+        if not _engine.extension_available():
+            self.skipTest("Rust extension is not available")
+        state = {"offset": 1.5}
+        args = dict(
+            dipole_args,
+            stroke_width=1.5,
+            color_by_magnitude=True,
+            taper_stroke_width=True,
+        )
+        system_kwargs = dict(x_range=(-6.0, 6.0, 1.0), y_range=(-4.0, 4.0, 1.0))
+        for quality in ("accurate", "fast"):
+            with self.subTest(quality=quality):
+                python_lines = self.make_engine_lines(
+                    "python",
+                    make_dipole(state),
+                    system_kwargs=system_kwargs,
+                    quality=quality,
+                    **args,
+                )
+                rust_lines = self.make_engine_lines(
+                    "rust",
+                    make_dipole(state),
+                    system_kwargs=system_kwargs,
+                    quality=quality,
+                    **args,
+                )
+                self.assertIsNotNone(rust_lines._lowered_field)
+                self.assert_matches_fresh(rust_lines, python_lines)
+                for offset in (0.5, 4.0, 1.5):
+                    state["offset"] = offset
+                    python_lines.refresh()
+                    rust_lines.refresh()
+                    self.assert_matches_fresh(rust_lines, python_lines)
+
+    def test_rust_callback_fallback_matches_python(self):
+        if not _engine.extension_available():
+            self.skipTest("Rust extension is not available")
+
+        def loop_field(coords):
+            values = coords.copy()
+            for index in range(len(coords)):
+                values[index] = values[index] * 0.5
+            return values
+
+        seeds = np.array([[1.0, 0.0], [-1.0, 0.5]])
+        with patch.dict(os.environ, {"PHANIM_ENGINE": "python"}, clear=False):
+            python_lines = FieldLines(
+                loop_field, make_system(), seeds=seeds, step_size=0.05, max_steps=20,
+            )
+        with patch.dict(os.environ, {"PHANIM_ENGINE": "rust"}, clear=False):
+            rust_lines = FieldLines(
+                loop_field, make_system(), seeds=seeds, step_size=0.05, max_steps=20,
+            )
+        self.assertIsNone(rust_lines._lowered_field)
+        self.assert_matches_fresh(rust_lines, python_lines)
 
     def test_refresh_survives_timeline_seek(self):
         from phanimlib.mobject.value_tracker import ValueTracker
