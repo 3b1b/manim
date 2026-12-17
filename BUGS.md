@@ -15,24 +15,7 @@ output or crash, the second the ones that cost time.
 
 ## 1. Correctness bugs
 
-### B-11 — Two styles on one mobject share one parameter block
-**File:** `phanimlib/mobject/style.py`, `ShaderStyle.apply_to_vmobject`
-**Problem:** every style writes `style_params` on the mobject (`set_uniform(...,
-style_params=self.params)`), and every snippet reads `mob.style_params`. A second style
-overwrites the first's values, and both snippets then read the second's numbers. Nothing
-warns.
-**Fix:** give each style its own slot (a per-style uniform field, or a small array indexed
-by style), or reject a second style on the same target with a clear error.
-**Size:** M.
-
-### B-13 — Video sources stay open for the life of the process
-**File:** `phanimlib/mobject/types/video_mobject.py`, `VideoSource._sources`
-**Problem:** a class-level dict keeps every `av` container (file handle, decoder, and up
-to 64 MB of frames) until the process exits. Reloading a scene that uses video keeps the
-old handles, and on Windows a file stays locked.
-**Fix:** key the cache weakly, close containers that no mobject holds any more, and clear
-the cache on reload with the texture caches.
-**Size:** M.
+None open.
 
 ---
 
@@ -272,7 +255,6 @@ error from a generated shader with no line number to point at.
 
 ## Suggested order
 
-1. What is left of the correctness bugs: B-13, B-11, in that order.
-2. The frame-time work, measured first: P-03, P-04, P-05, P-06.
-3. P-01 and P-02 last: both are real, both are larger, and both change behaviour a user
+1. The frame-time work, measured first: P-03, P-04, P-05, P-06.
+2. P-01 and P-02 last: both are real, both are larger, and both change behaviour a user
    can see (hatch density, snapshot granularity).

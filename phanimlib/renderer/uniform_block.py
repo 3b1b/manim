@@ -16,6 +16,9 @@ with uniform_block_dtype, starting with the members every kind has, see Mobject.
 and the struct its shaders read is generated from that same dtype, see uniform_block_code, so
 the two sides cannot disagree.
 """
+# How many shader styles one mobject can read the parameters of at once: slot 0 is
+# style_params, and the rest are rows of style_params_extra, see ShaderStyle.
+STYLE_PARAM_SLOTS = 4
 # What every mobject holds, as a name and a number of floats. First in every block, so that
 # the inserts reading them work wherever they are used.
 COMMON_UNIFORMS = (
@@ -27,6 +30,8 @@ COMMON_UNIFORMS = (
     ("clip_plane3", 4),
     # Generic four-value block for shader styles on vector paths and surfaces.
     ("style_params", 4),
+    # One extra four-value block for each further style on the same mobject.
+    ("style_params_extra", 4, STYLE_PARAM_SLOTS - 1),
 )
 # What a block member of each size is called in a shader. A mat4 is in there, being four vec4
 # columns and nothing else; a mat3 is not, its columns being padded out to vec4.

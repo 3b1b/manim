@@ -245,6 +245,9 @@ class Gpu(object):
         """
         self.textures.clear()
         self.stacks.clear()
+        # Video containers are file handles held outside the device, so forget them too
+        from phanimlib.mobject.types.video_mobject import VideoSource
+        VideoSource.clear()
 
     def new_generation(self) -> None:
         """

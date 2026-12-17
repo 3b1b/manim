@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+import re
 import weakref
 
 import numpy as np
@@ -12,6 +13,7 @@ from phanimlib.mobject.mobject import Mobject
 from phanimlib.mobject.types.vectorized_mobject import VMobject
 from phanimlib.mobject.types.vectorized_mobject import VGroup
 from phanimlib.mobject.boolean_ops import _convert_vmobject_to_skia_path
+from phanimlib.renderer.uniform_block import STYLE_PARAM_SLOTS
 from phanimlib.utils.color import color_to_rgb
 from phanimlib.utils.color import rgb_to_hex
 
@@ -178,44 +180,116 @@ class ShaderStyle(StyleModifier):
         self._after_parameter_update()
         return self
 
-    def _after_parameter_update(self) -> None:
-        new_signature = self._signature()
-        for member, old_signature in self._iter_targets():
-            member.set_uniform(recurse=False, style_params=self.params)
-            self._replace_target_signature(member, old_signature, new_signature)
-
-    def apply_to_vmobject(self, mobject: VMobject) -> None:
+    def _placeholder(self, mobject: Mobject) -> str | None:
         if isinstance(mobject, VMobject):
             if self.target == "fill" and not mobject.has_fill():
-                return
+                return None
             if self.target == "stroke" and not mobject.has_stroke():
-                return
+                return None
             if self.stage == "fragment":
-                placeholder = (
+                return (
                     "///// INSERT FILL FRAGMENT COLOR HERE /////"
                     if self.target == "fill"
                     else "///// INSERT STROKE FRAGMENT COLOR HERE /////"
                 )
-            else:
-                placeholder = (
-                    "///// INSERT FILL VERTEX POSITION HERE /////"
-                    if self.target == "fill"
-                    else "///// INSERT STROKE VERTEX POSITION HERE /////"
-                )
-        else:
-            # Surface mobjects have a fill shader but no vector stroke shader.
-            if self.target != "fill" or self.stage == "fragment" and not mobject.has_points():
-                return
-            placeholder = (
-                "///// INSERT FILL FRAGMENT COLOR HERE /////"
-                if self.stage == "fragment"
-                else "///// INSERT FILL VERTEX POSITION HERE /////"
+            return (
+                "///// INSERT FILL VERTEX POSITION HERE /////"
+                if self.target == "fill"
+                else "///// INSERT STROKE VERTEX POSITION HERE /////"
             )
-        mobject.set_uniform(recurse=False, style_params=self.params)
-        if isinstance(mobject, VMobject):
-            mobject.replace_shader_code(placeholder, self.wgsl_code, code_target=self.target)
+        # Surface mobjects have a fill shader but no vector stroke shader.
+        if self.target != "fill" or self.stage == "fragment" and not mobject.has_points():
+            return None
+        return (
+            "///// INSERT FILL FRAGMENT COLOR HERE /////"
+            if self.stage == "fragment"
+            else "///// INSERT FILL VERTEX POSITION HERE /////"
+        )
+
+    def _member_slots(self) -> weakref.WeakKeyDictionary:
+        return self.__dict__.setdefault("_slot_assignments", weakref.WeakKeyDictionary())
+
+    def _slot_code(self, slot: int) -> str:
+        if slot == 0:
+            return self.wgsl_code
+        field = f"mob.style_params_extra[{slot - 1}]"
+        return re.sub(r"\bmob\.style_params\b", field, self.wgsl_code)
+
+    def _set_member_params(self, member: Mobject, slot: int) -> None:
+        if slot == 0:
+            member.uniforms["style_params"] = self.params
+            return
+        extra = member.uniforms["style_params_extra"].copy()
+        extra[slot - 1] = self.params
+        member.uniforms["style_params_extra"] = extra
+
+    def _claim_style_slot(self, mobject: Mobject, placeholder: str) -> tuple[int, bool]:
+        owners = getattr(mobject, "_shader_style_owners", None)
+        if owners is None:
+            mobject._shader_style_owners = owners = {}
+        existing = owners.get(placeholder)
+        if existing is not None:
+            owner_ref, slot = existing
+            if owner_ref() is self:
+                self._member_slots()[mobject] = slot
+                return slot, False
+            raise ValueError(
+                f"Cannot apply {type(self).__name__} to this mobject: another "
+                f"shader style already uses its {self.target} {self.stage} slot."
+            )
+        if placeholder in mobject.shader_code_replacements:
+            raise ValueError(
+                f"Cannot apply {type(self).__name__} to this mobject: its "
+                f"{self.target} {self.stage} shader slot already has code inserted."
+            )
+        used = getattr(mobject, "_shader_style_slots", None)
+        if used is None:
+            mobject._shader_style_slots = used = set()
+        for slot in range(STYLE_PARAM_SLOTS):
+            if slot not in used:
+                break
         else:
-            mobject.replace_shader_code(placeholder, self.wgsl_code)
+            raise ValueError(
+                f"Cannot apply {type(self).__name__} to this mobject: it already has "
+                f"{STYLE_PARAM_SLOTS} shader styles, the most one mobject can hold."
+            )
+        used.add(slot)
+        self._member_slots()[mobject] = slot
+        return slot, True
+
+    def _share_style_slot(self, mobject: Mobject, placeholder: str, slot: int) -> None:
+        owner_ref = weakref.ref(self)
+        for mob in mobject.get_family():
+            owners = getattr(mob, "_shader_style_owners", None)
+            if owners is None:
+                mob._shader_style_owners = owners = {}
+            owners[placeholder] = (owner_ref, slot)
+            used = getattr(mob, "_shader_style_slots", None)
+            if used is None:
+                mob._shader_style_slots = used = set()
+            used.add(slot)
+
+    def _after_parameter_update(self) -> None:
+        new_signature = self._signature()
+        slots = self._member_slots()
+        for member, old_signature in self._iter_targets():
+            self._set_member_params(member, slots.get(member, 0))
+            self._replace_target_signature(member, old_signature, new_signature)
+
+    def apply_to_vmobject(self, mobject: VMobject) -> None:
+        placeholder = self._placeholder(mobject)
+        if placeholder is None:
+            return
+        slot, needs_code = self._claim_style_slot(mobject, placeholder)
+        self._set_member_params(mobject, slot)
+        if not needs_code:
+            return
+        self._share_style_slot(mobject, placeholder, slot)
+        code = self._slot_code(slot)
+        if isinstance(mobject, VMobject):
+            mobject.replace_shader_code(placeholder, code, code_target=self.target)
+        else:
+            mobject.replace_shader_code(placeholder, code)
             if self.stage == "vertex":
                 mobject.replace_shader_code(
                     "const HAS_SURFACE_VERTEX_STYLE: bool = false;",

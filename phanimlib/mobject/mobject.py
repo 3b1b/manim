@@ -659,6 +659,10 @@ class Mobject(object):
         result.data = self.data.copy()
         result.uniforms = self.uniforms.copy()
         result.textures = {name: src.copy() for name, src in self.textures.items()}
+        if hasattr(self, "_shader_style_slots"):
+            result._shader_style_slots = set(self._shader_style_slots)
+        if hasattr(self, "_shader_style_owners"):
+            result._shader_style_owners = dict(self._shader_style_owners)
 
         # Instead of adding using result.add, which does some checks for updating
         # updater statues and bounding box, just directly modify the family-related
@@ -723,6 +727,14 @@ class Mobject(object):
             sm1._needs_new_bounding_box = sm2._needs_new_bounding_box
             if hasattr(sm2, "_applied_style_modifiers"):
                 sm1._applied_style_modifiers = set(sm2._applied_style_modifiers)
+            if hasattr(sm2, "_shader_style_slots"):
+                sm1._shader_style_slots = set(sm2._shader_style_slots)
+            elif hasattr(sm1, "_shader_style_slots"):
+                del sm1._shader_style_slots
+            if hasattr(sm2, "_shader_style_owners"):
+                sm1._shader_style_owners = dict(sm2._shader_style_owners)
+            elif hasattr(sm1, "_shader_style_owners"):
+                del sm1._shader_style_owners
             if getattr(sm2, "_is_style_decoration", False):
                 sm1._is_style_decoration = True
         # Make sure named family members carry over

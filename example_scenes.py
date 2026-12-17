@@ -838,9 +838,6 @@ class StylesExample(Scene):
         )
         self.wait(0.5)
 
-
-
-
 class SpaceShowcase(ThreeDScene):
     """Show a procedural planet orbiting in a procedural space skybox."""
     def construct(self):

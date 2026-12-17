@@ -185,7 +185,17 @@ When new behaviour that is important to keep in mind for future changes is intro
   rebuilds geometry style decorations. Decorations added by a geometry style
   must be marked with `_mark_decoration` (or carry `_style_modifier_ref`) so a
   refresh removes only its own children and does not duplicate them. Style
-  signatures ignore underscore attributes.
+  signatures ignore underscore attributes. Each `ShaderStyle` on one mobject gets
+  its own four-float uniform slot: slot 0 is `style_params`, further slots are
+  rows of `style_params_extra` (see `STYLE_PARAM_SLOTS`). The style rewrites its
+  snippet's `mob.style_params` to the slot it claimed. Two shader styles cannot
+  share one shader target and stage on the same mobject; applying a second one
+  raises `ValueError`. Slot ownership is kept in `_shader_style_slots` and
+  `_shader_style_owners` and is copied by `Mobject.copy` and `become`.
+- `VideoSource._sources` is a weak-value cache keyed by path. A source closes its
+  `av` container when no mobject holds it, and `Gpu.drop_images` calls
+  `VideoSource.clear()` with the texture caches so scene reload releases open
+  files.
 - Post-processing settings are not mobjects, so `SceneState.effect_states`
   saves them separately through each effect's `_timeline_state()` and
   `_restore_timeline_state(state)`. New effects with animatable settings must

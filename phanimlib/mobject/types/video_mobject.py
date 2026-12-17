@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from fractions import Fraction
+import weakref
 
 import av
 import numpy as np
@@ -36,7 +37,8 @@ class VideoSource(object):
     Shared by every mobject naming the file, so a grid of characters drawn from one clip
     decodes each frame once between them.
     """
-    _sources: dict[str, VideoSource] = dict()
+    # Weak so an open container lives only while some mobject still reads it
+    _sources: weakref.WeakValueDictionary[str, VideoSource] = weakref.WeakValueDictionary()
 
     @classmethod
     def get(cls, path: str, preload: bool | None = None) -> VideoSource:
@@ -47,10 +49,36 @@ class VideoSource(object):
         """
         source = cls._sources.get(path)
         if source is None:
-            source = cls._sources[path] = cls(path, preload)
+            source = cls(path, preload)
+            cls._sources[path] = source
         elif preload and not source.preloaded:
             source.read_all()
         return source
+
+    @classmethod
+    def clear(cls) -> None:
+        """Close every cached container and forget the sources, e.g. on scene reload."""
+        for source in list(cls._sources.values()):
+            source.close()
+        cls._sources.clear()
+
+    def close(self) -> None:
+        """Release the file handle and decoded frames; safe to call more than once."""
+        container = getattr(self, "container", None)
+        if container is None:
+            return
+        self.container = None
+        self.stream = None
+        self.decoder = None
+        self.cache.clear()
+        self.all_frames = None
+        container.close()
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def __deepcopy__(self, memo: dict) -> VideoSource:
         """Shared rather than copied; the container behind it cannot be copied in any case."""
@@ -58,6 +86,8 @@ class VideoSource(object):
 
     def __init__(self, path: str, preload: bool | None = None):
         self.path = path
+        self.cache: OrderedDict[int, np.ndarray] = OrderedDict()
+        self.all_frames: np.ndarray | None = None
         self.container = av.open(path)
         self.stream = self.container.streams.video[0]
         self.stream.thread_type = "AUTO"
@@ -69,14 +99,12 @@ class VideoSource(object):
         self.duration = float(self.num_frames / self.frame_rate)
 
         # A window of decoded frames, where the whole clip is not held, see remember
-        self.cache: OrderedDict[int, np.ndarray] = OrderedDict()
         # Where a sequential read has got to, so that the common case of asking for one frame
         # after another never seeks
         self.decoder = None
         self.next_index = 0
 
         # Every frame as one array, held only where the whole clip was read in
-        self.all_frames: np.ndarray | None = None
         self.preloaded = False
         if preload is None:
             preload = self.fits_at_once()
