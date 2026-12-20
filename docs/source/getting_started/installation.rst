@@ -6,7 +6,7 @@ Manim runs on Python 3.10 or higher.
 System requirements are:
 
 - `FFmpeg <https://ffmpeg.org/>`__
-- `OpenGL <https://www.opengl.org/>`__ (included in python package ``PyOpenGL``)
+- A GPU driver supported by `wgpu <https://wgpu.rs>`__ (Vulkan, Metal or Direct3D 12)
 - `LaTeX <https://www.latex-project.org>`__ (optional, if you want to use LaTeX)
 - `Pango <https://pango.org>`__ (only for Linux)
 

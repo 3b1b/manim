@@ -1,7 +1,7 @@
 Quick Start
 ===========
 
-This quick start is for ManimGL, the OpenGL-based version maintained in
+This quick start is for ManimGL, the GPU-rendering (wgpu) version maintained in
 `3b1b/manim <https://github.com/3b1b/manim>`_. If you are looking for the
 Community Edition, install and follow the docs from
 `ManimCommunity/manim <https://github.com/ManimCommunity/manim>`_ instead.

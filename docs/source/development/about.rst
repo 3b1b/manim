@@ -11,7 +11,7 @@ There are mainly two versions here:
 
 - `3b1b/manim <https://github.com/3b1b/manim>`_ : Maintained by Grant Sanderson of 3Blue1Brown.
 
-Using OpenGL and its GLSL language to use GPU for rendering. It has higher efficiency, 
+Using WebGPU (through ``wgpu``) and WGSL shaders to use GPU for rendering. It has higher efficiency,
 faster rendering speed, and supports real-time rendering and interaction.
 
 - `ManimCommunity/manim <https://github.com/ManimCommunity/manim>`_ : Maintained by Manim Community Dev Team.
