@@ -65,7 +65,7 @@ class Surface(Mobject):
         u_range: Tuple[float, float] = (0.0, 1.0),
         v_range: Tuple[float, float] = (0.0, 1.0),
         # Resolution counts number of points sampled, which for
-        # each coordinate is one more than the the number of
+        # each coordinate is one more than the number of
         # rows/columns of approximating squares
         resolution: Tuple[int, int] = (101, 101),
         preferred_creation_axis: int = 1,
