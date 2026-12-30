@@ -679,12 +679,12 @@ OpeningManimExample
             matrix = [[1, 1], [0, 1]]
             linear_transform_words = VGroup(
                 Text("This is what the matrix"),
-                IntegerMatrix(matrix, include_background_rectangle=True),
+                IntegerMatrix(matrix),
                 Text("looks like")
             )
             linear_transform_words.arrange(RIGHT)
             linear_transform_words.to_edge(UP)
-            linear_transform_words.set_stroke(BLACK, 10, background=True)
+            linear_transform_words.set_backstroke(width=5)
 
             self.play(
                 ShowCreation(grid),
@@ -705,7 +705,7 @@ OpeningManimExample
                 this is the map $z \\rightarrow z^2$
             """)
             complex_map_words.to_corner(UR)
-            complex_map_words.set_stroke(BLACK, 5, background=True)
+            complex_map_words.set_backstroke(width=5)
 
             self.play(
                 FadeOut(grid),
