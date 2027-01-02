@@ -325,9 +325,10 @@ def find_intersection(
     else:
         cp1 = cross(v1, p1 - p0)
         cp2 = cross(v1, v0)
-        numer = np.array((cp1 * cp1).sum(d - 1))
-        denom = np.array((cp1 * cp2).sum(d - 1))
-    denom[abs(denom) < threshold] = np.inf
+        numer = np.array((cp1 * cp2).sum(d - 1))
+        denom = np.array((cp2 * cp2).sum(d - 1))
+        threshold = threshold * (v0 * v0).sum(d - 1) * (v1 * v1).sum(d - 1)
+    denom[abs(denom) <= threshold] = np.inf
     ratio = numer / denom
     return p0 + (ratio * v0.T).T
 
